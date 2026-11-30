@@ -24,7 +24,7 @@ export interface BillingAuthority {
   committedIntent(intentId: string): Promise<BillingParticipantIntent>;
 }
 export type PaymentV1 = Pick<PaymentRow, "id" | "appointmentId" | "billingLineageId" | "associationVersion" | "version" | "paymentProvider" |
-  "providerMode" | "amount" | "currency" | "status" | "checkoutSessionId" | "checkoutUrl" | "paymentIntentId" | "paymongoPaymentId" |
+  "providerPaymentId" | "providerMode" | "amount" | "currency" | "status" | "checkoutSessionId" | "checkoutUrl" | "paymentIntentId" | "paymongoPaymentId" |
   "refundId" | "refundReason" | "refundEligible" | "paidAt" | "verifiedAt" | "failedAt" | "refundRequestedAt" | "refundedAt" |
   "reviewRequired" | "reviewCode" | "lastReconciledAt">;
 export type CheckoutRecoveryState = "preparing"|"retrying"|"staff_review"|"ready"|"failed";
@@ -43,10 +43,10 @@ function operationState(operations: PaymentOperationRow[], fallback: OperationSt
 
 export function paymentDto(payment: PaymentRow | null, allowCheckout = false): PaymentV1 | null {
   if (!payment) return null;
-  const keys = ["id", "appointmentId", "billingLineageId", "associationVersion", "version", "paymentProvider", "providerMode", "amount", "currency",
+  const keys = ["providerPaymentId", "id", "appointmentId", "billingLineageId", "associationVersion", "version", "paymentProvider", "providerMode", "amount", "currency",
     "status", "checkoutSessionId", "checkoutUrl", "paymentIntentId", "paymongoPaymentId", "refundId", "refundReason", "refundEligible", "paidAt",
     "verifiedAt", "failedAt", "refundRequestedAt", "refundedAt", "reviewRequired", "reviewCode", "lastReconciledAt"] as const;
-  const dto = Object.fromEntries(keys.map(key => [key, payment[key]])) as unknown as PaymentV1;
+  const dto = Object.fromEntries(keys.map(key => [key, payment[key]??null])) as unknown as PaymentV1;
   if (!allowCheckout || payment.reviewRequired || payment.status !== "pending") dto.checkoutUrl = null;
   return dto;
 }
@@ -79,6 +79,9 @@ export function createPaymentModule(config: {
 }) {
   const { store, billing, provider } = config;
   const now = config.clock ?? Date.now;
+  const kind=provider.kind??"paymongo";
+  const compatible=(row:PaymentRow)=>row.paymentProvider===kind;
+  const states=(row:PaymentRow|null,ops:PaymentOperationRow[],fallback:OperationStatus="completed")=>operationState(row?.currentCheckoutOperationId?ops.filter(o=>o.operationType!=="checkout"||o.id===row.currentCheckoutOperationId):ops,fallback);
   let origin: URL;
   try {
     origin = new URL(config.appOrigin);
@@ -122,10 +125,17 @@ export function createPaymentModule(config: {
     catch { return null; }
   }
   function applyCheckout(row: PaymentRow, observation: CheckoutObservation, context: BillingContext | null) {
+    if(row.paymentProvider==='maya'){
+      if(!row.currentCheckoutOperationId||observation.referenceNumber!==row.currentCheckoutOperationId)fail(409,'PAYMENT_PROVIDER_BINDING_INVALID');
+      observation={...observation,appointmentId:row.providerOriginAppointmentId??row.appointmentId,billingLineageId:row.billingLineageId};
+    }
     validateCheckout(observation, row);
     row.providerOriginAppointmentId ??= row.appointmentId;
-    row.checkoutSessionId = observation.checkoutSessionId; row.checkoutUrl = observation.checkoutUrl;
-    row.paymentIntentId = observation.paymentIntentId; row.paymongoPaymentId = observation.paymentId ?? row.paymongoPaymentId;
+    row.checkoutSessionId = observation.checkoutSessionId; row.checkoutUrl = observation.checkoutUrl??row.checkoutUrl;
+    row.paymentIntentId = observation.paymentIntentId;
+    row.providerPaymentId=observation.paymentId??row.providerPaymentId??null;
+    if(row.paymentProvider==='paymongo')row.paymongoPaymentId=observation.paymentId??row.paymongoPaymentId;
+    if(observation.reversed&&row.paidAt){row.reviewRequired=true;row.reviewCode='PAYMENT_REVERSED';}
     row.checkoutState = observation.checkoutState;
     const firstPaid = observation.status === "paid" && row.paidAt === null;
     if (observation.status === "paid") {
@@ -201,11 +211,11 @@ export function createPaymentModule(config: {
         op.leaseOwner = null; op.leaseUntil = null; await tx.saveOperation(op);
         row.reviewRequired = true; row.reviewCode = op.error;
         if(op.operationType==="checkout")row.nextReconcileAt=definite?null:delay(Math.min(900,60*2**Math.max(0,op.attempts-1)),now());
-        const providerCode=typeof error==="object"&&error!==null&&"code" in error&&/^PAYMONGO_[A-Z0-9_]+$/.test(String(error.code))?String(error.code):"CHECKOUT_PROCESSING_ERROR";
+        const providerCode=typeof error==="object"&&error!==null&&"code" in error&&/^(?:PAYMONGO|MAYA|PAYMENT)_[A-Z0-9_]{1,80}$/.test(String(error.code))?String(error.code):"CHECKOUT_PROCESSING_ERROR";
         console.warn(JSON.stringify({event:"payment.operation_unresolved",operationId:op.id,correlationId,providerCode}));
         await effect(tx, row, "review_requested", actor, correlationId);
         const outcome = result(row, op.status, op.id);
-        if(op.status==='unknown'&&retryableCheckout(op,row)){outcome.recoveryState='retrying';outcome.retryAfterSeconds=Math.min(900,60*2**Math.max(0,op.attempts-1));}
+        if(kind!=='maya'&&op.status==='unknown'&&retryableCheckout(op,row)){outcome.recoveryState='retrying';outcome.retryAfterSeconds=Math.min(900,60*2**Math.max(0,op.attempts-1));}
         return input ? saved(tx, input, outcome) : outcome;
       });
     }
@@ -241,7 +251,35 @@ export function createPaymentModule(config: {
     const outcome=await operationOutcome(key,snapshot.billingLineageId,owner,null,actor,()=>provider.createCheckout(claim),correlationId,true);
     return outcome;
   }
+  async function recoverMayaCheckout(snapshot:PaymentRow,correlationId:string,actor:Actor|null){
+    const owner=randomUUID();
+    const claim=await store.transaction(snapshot.billingLineageId,async tx=>{
+      const row=await tx.paymentById(snapshot.id);if(!row||row.checkoutSessionId||!row.currentCheckoutOperationId)return null;
+      const op=(await tx.operationsForPayment(row.id)).find(o=>o.id===row.currentCheckoutOperationId);
+      if(!op||!op.executionStartedAt||op.status==='failed'||op.leaseUntil&&Date.parse(op.leaseUntil)>now()||row.nextReconcileAt&&Date.parse(row.nextReconcileAt)>now())return null;
+      if(!provider.checkoutContext||op.requestBody?.checkoutContext!==provider.checkoutContext)return null;
+      op.status='pending';op.leaseOwner=owner;op.leaseUntil=delay(60,now());await tx.saveOperation(op);return{row,op};
+    });
+    if(!claim)return result(await store.byId(snapshot.id),'unknown');
+    try{
+      const observation=await provider.retrieveByReference!(claim.op.id),context=await contextForOutcome(claim.row);
+      return await store.transaction(snapshot.billingLineageId,async tx=>{
+        const row=await tx.paymentById(snapshot.id),op=await tx.operation(claim.op.operationKey);
+        if(!row||!op||op.leaseOwner!==owner||!op.leaseUntil||Date.parse(op.leaseUntil)<=now())fail(409,'PAYMENT_OPERATION_LEASE_LOST');
+        const firstPaid=applyCheckout(row,observation,context);
+        if(context?.payable&&row.reviewCode==='PROVIDER_OUTCOME_UNKNOWN'){row.reviewRequired=false;row.reviewCode=null;}
+        op.status='completed';op.providerId=observation.checkoutSessionId;op.error=null;op.leaseOwner=null;op.leaseUntil=null;await tx.saveOperation(op);
+        row.lastReconciledAt=new Date(now()).toISOString();row.nextReconcileAt=row.paidAt||row.status==='failed'?null:delay(60,now());
+        await effect(tx,row,firstPaid?'paid':'status_changed',actor,correlationId,firstPaid);return result(row,'completed',op.id,context?.payable===true);
+      });
+    }catch{
+      await store.transaction(snapshot.billingLineageId,async tx=>{const op=await tx.operation(claim.op.operationKey),row=await tx.paymentById(snapshot.id);if(!op||!row||op.leaseOwner!==owner)return;op.status='unknown';op.leaseOwner=null;op.leaseUntil=null;await tx.saveOperation(op);row.reconcileFailures++;row.nextReconcileAt=row.reconcileFailures>=10?null:delay(backoffs[Math.min(row.reconcileFailures-1,3)]!,now());await tx.savePayment(row);});
+      return result(await store.byId(snapshot.id),'unknown');
+    }
+  }
   async function reconcileRow(snapshot: PaymentRow, correlationId: string, actor: Actor | null = null) {
+    if(!compatible(snapshot))return result(snapshot,snapshot.paidAt?'completed':'unknown');
+    if(kind==='maya'&&!snapshot.checkoutSessionId)return recoverMayaCheckout(snapshot,correlationId,actor);
     if(!snapshot.checkoutSessionId&&!snapshot.refundId)return recoverCheckout(snapshot,correlationId,actor);
     const owner = randomUUID();
     const claimed = await store.transaction(snapshot.billingLineageId, async tx => {
@@ -255,7 +293,7 @@ export function createPaymentModule(config: {
     });
     if (!claimed) {
       const row = await store.byId(snapshot.id); const context = row ? await contextForOutcome(row) : null;
-      return result(row, operationState(await store.operationsForPayment(snapshot.id), row?.reconcileFailures ? "unknown" : "pending"), undefined, context?.payable === true);
+      return result(row, states(row,await store.operationsForPayment(snapshot.id), row?.reconcileFailures ? "unknown" : "pending"), undefined, context?.payable === true);
     }
     try {
       const observation = claimed.refundId ? await provider.retrieveRefund(claimed.refundId) : await provider.retrieveCheckout(claimed.checkoutSessionId!);
@@ -265,6 +303,7 @@ export function createPaymentModule(config: {
         if (!row || row.reconcileLeaseOwner !== owner || !row.reconcileLeaseUntil || Date.parse(row.reconcileLeaseUntil) <= now()) fail(409, "PAYMENT_RECONCILE_LEASE_LOST");
         const before = financialHash(row);
         const firstPaid = "checkoutSessionId" in observation ? applyCheckout(row, observation, context) : (applyRefund(row, observation), false);
+        if(row.paymentProvider==='maya'&&row.currentCheckoutOperationId){const op=(await tx.operationsForPayment(row.id)).find(o=>o.id===row.currentCheckoutOperationId);if(op){op.status='completed';op.error=null;await tx.saveOperation(op);}}
         row.lastReconciledAt = new Date(now()).toISOString(); row.reconcileFailures = 0;
         row.nextReconcileAt = ["paid", "refunded", "failed", "refund_failed", "non_refundable"].includes(row.status) ? null : delay(60, now());
         row.reconcileLeaseOwner = null; row.reconcileLeaseUntil = null;
@@ -272,7 +311,7 @@ export function createPaymentModule(config: {
         const after = { ...row, lastReconciledAt: claimed.lastReconciledAt };
         if (before !== financialHash(after)) await effect(tx, row, firstPaid ? "paid" : "status_changed", actor, correlationId, firstPaid);
         else await tx.savePayment(row);
-        return result(row, operationState(await tx.operationsForPayment(row.id)), undefined, context?.payable === true);
+        return result(row, states(row,await tx.operationsForPayment(row.id)), undefined, context?.payable === true);
       });
     } catch (error) {
       await store.transaction(claimed.billingLineageId, async tx => {
@@ -305,7 +344,7 @@ export function createPaymentModule(config: {
     async read(actor: Actor, id: string) {
       const context = await patient(actor, id, "payments.read");
       const row = await store.byAppointment(id); if (row) association(row, context);
-      return result(row, row ? operationState(await store.operationsForPayment(row.id)) : "completed", undefined, context.payable);
+      return result(row, row ? states(row,await store.operationsForPayment(row.id)) : "completed", undefined, context.payable);
     },
     async approvalCheckout(actor:Actor,id:string,metadata:PaymentMetadata){active();requireScope(actor,"payments.approval.checkout",id);if(actor.role!=="doctor")fail(403,"PAYMENT_ACTOR_DENIED");return this.checkout(actor,id,metadata,true);},
     async checkout(actor: Actor, id: string, metadata: PaymentMetadata, approval=false) {
@@ -316,21 +355,31 @@ export function createPaymentModule(config: {
       if (!intent.intentId) fail(503, "BILLING_INTENT_REQUIRED");
       const authorizationIntentId = intent.intentId;
       const input = command(actor, "checkout", metadata); const owner = randomUUID();
-      const key = `checkout:${intent.billingLineageId}`;
+      let key = `checkout:${intent.billingLineageId}`;
       const claim = await store.transaction(intent.billingLineageId, async tx => {
+        let row = await tx.paymentByLineage(intent.billingLineageId);
+        if (row) {association(row, intent);if(!compatible(row))fail(409,"PAYMENT_LEGACY_PROVIDER_REBOOK_REQUIRED");}
         const previous = await replay(tx, input); if (previous) return { result: previous };
         await tx.saveCommand(input);
-        let row = await tx.paymentByLineage(intent.billingLineageId);
-        if (row) association(row, intent);
-        else {
+        if(row?.paidAt)return{result:await saved(tx,input,result(row,'completed'))};
+        if (!row) {
           row = { id: randomUUID(), appointmentId: id, billingLineageId: intent.billingLineageId, associationVersion: intent.associationVersion,
             appointmentVersion: intent.appointmentVersion, patientAuthId: intent.patientAuthId, doctorAuthId: intent.doctorAuthId,
-            amountCentavos: intent.amountCentavos, amount: decimalCentavos(intent.amountCentavos), currency: "PHP", paymentProvider: "paymongo",
+            amountCentavos: intent.amountCentavos, amount: decimalCentavos(intent.amountCentavos), currency: "PHP", paymentProvider: kind,providerPaymentId:null,currentCheckoutOperationId:null,
             providerMode: "sandbox", version: 0, status: "pending", checkoutSessionId: null, checkoutUrl: null, paymentIntentId: null,
             paymongoPaymentId: null, checkoutState: null, refundId: null, refundReason: null, refundEligible: null, paidAt: null,
             verifiedAt: null, failedAt: null, refundRequestedAt: null, refundedAt: null, reviewRequired: false, reviewCode: null,
             nextReconcileAt: null, lastReconciledAt: null, reconcileFailures: 0, reconcileLeaseOwner: null, reconcileLeaseUntil: null };
           await tx.insertPayment(row); await effect(tx, row, "checkout_prepared", actor, actor.correlationId);
+        }
+        if(kind==='maya'){
+          const current=row.currentCheckoutOperationId?(await tx.operationsForPayment(row.id)).find(o=>o.id===row.currentCheckoutOperationId):null;
+          if(row.currentCheckoutOperationId&&!current)fail(409,'PAYMENT_OPERATION_STATE_INVALID');
+          if(current)key=current.operationKey;
+          if(!current||row.status==='failed'&&!row.reviewRequired&&current.status==='completed'){
+            row.currentCheckoutOperationId=randomUUID();key=`checkout:${row.billingLineageId}:${row.currentCheckoutOperationId}`;
+            row.checkoutSessionId=null;row.checkoutUrl=null;row.providerPaymentId=null;row.failedAt=null;row.checkoutState=null;row.status='pending';await tx.savePayment(row);
+          }
         }
         const existing = await tx.operation(key);
         const expiredPreparation = existing?.status === "pending" && !existing.executionStartedAt && existing.leaseUntil && Date.parse(existing.leaseUntil) <= now();
@@ -338,11 +387,11 @@ export function createPaymentModule(config: {
         if (existing && !expiredPreparation && !rejectedPreparation) {
           return { result: await saved(tx, input, result(row, existing.status, existing.id, intent.payable)) };
         }
-        const op: PaymentOperationRow = existing ?? { id: randomUUID(), operationKey: key, operationType: "checkout", paymentId: row.id,
+        const op: PaymentOperationRow = existing ?? { id: row.currentCheckoutOperationId??randomUUID(), operationKey: key, operationType: "checkout", paymentId: row.id,
           requestHash: requestHash("PROVIDER", key, { amountCentavos: row.amountCentavos, currency: row.currency, appointmentId: id }), status: "pending",
           providerId: null, result: null, error: null, actorAuthId: actor.authId, authorizationIntentId, executionStartedAt: null,
           firstAttemptAt: null, leaseOwner: owner, leaseUntil: delay(60, now()), attempts: 0, requestBody: null, correlationId: actor.correlationId };
-        if(op.operationType==='checkout'&&!op.executionStartedAt)op.requestBody={checkoutContext:provider.checkoutContext??null,firstRequest:{operationId:op.id,appointmentId:id,billingLineageId:row.billingLineageId,amountCentavos:row.amountCentavos,currency:'PHP',successUrl:`${origin.origin}/payment/paymongo/return?appointment=${id}&payment=success`,cancelUrl:`${origin.origin}/payment/paymongo/return?appointment=${id}&payment=cancelled`}};
+        if(op.operationType==='checkout'&&!op.executionStartedAt)op.requestBody={checkoutContext:provider.checkoutContext??null,firstRequest:{operationId:op.id,appointmentId:id,billingLineageId:row.billingLineageId,amountCentavos:row.amountCentavos,currency:'PHP',successUrl:`${origin.origin}/payment/return?appointment=${id}&payment=success`,cancelUrl:`${origin.origin}/payment/return?appointment=${id}&payment=cancelled`}};
         op.status = "pending"; op.error = null; op.leaseOwner = owner; op.leaseUntil = delay(60, now()); op.authorizationIntentId = authorizationIntentId;
         if (existing) await tx.saveOperation(op); else await tx.insertOperation(op);
         return { row, op };
@@ -381,7 +430,7 @@ export function createPaymentModule(config: {
     },
     async workerTick() {
       active();
-      for (const expired of await store.expiredOperations(new Date(now()).toISOString(), 20)) {
+      for (const expired of await store.expiredOperations(new Date(now()).toISOString(), 20,kind)) {
         const snapshot = await store.byId(expired.paymentId); if (!snapshot) continue;
         await store.transaction(snapshot.billingLineageId, async tx => {
           const op = await tx.operation(expired.operationKey); const row = await tx.paymentById(snapshot.id);
@@ -390,7 +439,7 @@ export function createPaymentModule(config: {
           row.reviewRequired = true; row.reviewCode = op.error;row.nextReconcileAt=delay(60,now()); await effect(tx, row, "review_requested", null, op.correlationId);
         });
       }
-      const due = await store.due(new Date(now()).toISOString(), 20); let index = 0;
+      const due = await store.due(new Date(now()).toISOString(), 20,kind); let index = 0;
       const run = async () => { while (index < due.length) { const row = due[index++]!; await reconcileRow(row, randomUUID()); } };
       await Promise.all([run(), run()]); return due.length;
     },
@@ -411,6 +460,7 @@ export function createPaymentModule(config: {
       const input = command(actor, "receipt-link", metadata, body);
       const previous = await store.transaction(snapshot.billingLineageId, tx => replay(tx, input)); if (previous) return previous;
       if (!snapshot.reviewRequired || snapshot.version !== body.expectedVersion) fail(409, "PAYMENT_REVIEW_VERSION_CHANGED");
+      if(!compatible(snapshot)||snapshot.paymentProvider==='maya')fail(409,"PAYMENT_RECEIPT_LINK_PROVIDER_UNSUPPORTED");
       const observation = body.kind === "checkout" ? await provider.retrieveCheckout(body.providerId) : await provider.retrieveRefund(body.providerId);
       const context = await contextForOutcome(snapshot); await billing.assertAdmin(actor);
       return store.transaction(snapshot.billingLineageId, async tx => {
@@ -438,6 +488,7 @@ export function createPaymentModule(config: {
     async reviewRefund(actor: Actor, paymentId: string, metadata: PaymentMetadata, body: { expectedVersion: number }) {
       await admin(actor, "payments.review.write", paymentId);
       const snapshot = await store.byId(paymentId); if (!snapshot) fail(404, "PAYMENT_NOT_FOUND");
+      if(snapshot.paymentProvider==='maya'||!compatible(snapshot))fail(409,"PAYMENT_REFUND_MANUAL_REQUIRED");
       const input = command(actor, "review-refund", metadata, body); const owner = randomUUID();
       const claim = await store.transaction(snapshot.billingLineageId, async tx => {
         const old = await replay(tx, input); if (old) return { result: old };
@@ -471,7 +522,7 @@ export function createPaymentModule(config: {
         if (!row || row.status !== "paid" || row.reviewRequired || row.associationVersion !== intent.associationVersion) fail(409, "PAYMENT_INVOICE_NOT_ELIGIBLE");
         association(row, context);
         const inserted = await tx.insertInvoice(row, intent.id, intent.completedAt!.toISOString(),names?{
-          ...names,reference:'VITAL-ACK-'+row.id.toUpperCase(),appointmentId:row.appointmentId,paymentReference:row.paymongoPaymentId??row.paymentIntentId??row.id,
+          ...names,reference:'VITAL-ACK-'+row.id.toUpperCase(),appointmentId:row.appointmentId,paymentReference:row.providerPaymentId??row.paymongoPaymentId??row.paymentIntentId??row.id,
           paymentMethod:row.paymentProvider,amountCentavos:row.amountCentavos,paidAt:row.paidAt!,completedAt:intent.completedAt!.toISOString(),issuedAt:intent.completedAt!.toISOString(),sandbox:row.providerMode==='sandbox',service:'Consultation',templateVersion:'bgh-capstone-v1'
         }:undefined);
         if (inserted && intent.expectedPaymentVersion !== undefined && row.version !== intent.expectedPaymentVersion) fail(409, "PAYMENT_VERSION_CHANGED");
@@ -488,6 +539,7 @@ export function createPaymentModule(config: {
       const snapshot = await store.byAppointment(intent.appointmentId);
       if (!snapshot) return result(null);
       association(snapshot, context);
+      if(!compatible(snapshot)&&intent.kind!=="refund")return result(snapshot,snapshot.paidAt?"completed":"unknown");
       const owner = randomUUID();
       const claim = await store.transaction(intent.billingLineageId, async tx => {
         const row = await tx.paymentById(snapshot.id); if (!row) fail(404, "PAYMENT_NOT_FOUND");
@@ -503,6 +555,11 @@ export function createPaymentModule(config: {
             row.status = "non_refundable"; row.refundEligible = false;
             row.refundReason = "patient_cancelled_within_24h"; row.nextReconcileAt = null;
             await effect(tx, row, "status_changed", null, correlationId); return { result: result(row) };
+          }
+          if(row.paymentProvider==='maya'||!compatible(row)){
+            if(!row.providerPaymentId||row.reviewRequired)fail(409,'PAYMENT_REFUND_NOT_ELIGIBLE');
+            row.status='refund_pending';row.refundEligible=true;row.refundReason=intent.reasonCode??'doctor_cancelled';row.refundRequestedAt=new Date(now()).toISOString();row.nextReconcileAt=null;
+            await effect(tx,row,'refund_requested',null,correlationId);return{result:result(row)};
           }
           if (!row.paymongoPaymentId || row.refundId || row.reviewRequired) fail(409, "PAYMENT_REFUND_NOT_ELIGIBLE");
         }

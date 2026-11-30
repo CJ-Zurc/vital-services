@@ -4,7 +4,7 @@ import { DomainError, type Actor } from "../contracts/actor.js";
 import type { createPaymentModule, PaymentMetadata, PaymentResult } from "../modules/payment/payment.js";
 
 export type PaymentModule = ReturnType<typeof createPaymentModule> & {
-  webhook?: ReturnType<typeof import('../modules/payment/paymongo-webhook.js').createPaymongoWebhook>;
+  webhook?:(actor:Actor,body:unknown)=>Promise<{received:boolean}>;
   acknowledgment?: ReturnType<typeof import('../modules/payment/acknowledgments.js').createAcknowledgments>;
   receipt?: ReturnType<typeof import('../modules/payment/payment-receipts.js').createPaymentReceipts>;
 };

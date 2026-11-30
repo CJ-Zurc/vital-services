@@ -17,7 +17,7 @@ const reviewedHashes = Object.freeze({
   'app/api/admin/dashboard/satisfaction/route.ts': '86a1941da8ce20d9fedd7d607c3da728b441a5d1e0a2f92f0cd0bd53c01a7776',
   'app/api/admin/dashboard/collections/route.ts': '86a1941da8ce20d9fedd7d607c3da728b441a5d1e0a2f92f0cd0bd53c01a7776',
   'tests/admin-reporting-bff.test.ts': '851cc4db5d07a35dc5535ed529f8ae981f8dbd87a76a356c51aef6fbb4cc8309',
-  'lib/admin-reporting.ts': '0c4bd34c1f85808ef01d4c5b10d7c527938bc87fc991ce35caed25f16d264077',
+  'lib/admin-reporting.ts': '5de4ad9c082af3744f0505da668b222648b05ad902cf2438a423f46112729822',
   'lib/eda/onboarding-prefill.ts': '5d2a0e2f1bd5b22aac0eba5103f3926e9173c0b25d7a1504eaaea2c79ae5a54b',
   'app/api/patient/profile/onboarding-prefill/route.ts': 'b1270e2f40208b9713f1d4a3d557cf829affec7315d13ca53f5b3cada2181cba',
   'tests/ehr-lifecycle.test.ts': '6639e01814c54c5c933a97f76f17a9545c48b962408a03808c003678a6edc83c',
@@ -248,7 +248,7 @@ const reviewedHashes = Object.freeze({
   'lib/eda/appointment-extras-bff.ts': '273b95acec463155adf255144a1a4bbb78f805e4ce368d26d2fe6d4a2f0ac5ab',
   'lib/eda/appointment-paths.ts': '4a58a3816d3d5c075f3800ba40691af0e77468f222bbdafd936cb7329735bdd8',
   'lib/eda/appointment-read-bff.ts': '8410b76c6f608ebe9eff3762b479b38e084846434b1f46c993809e56c74820ca',
-  'lib/eda/appointment-read-dto.ts': '62bb80becf4e0a1e4b7e4d59d6360b2de4572c6eded1bc1ff6c97db43209ca3a',
+  'lib/eda/appointment-read-dto.ts': '660410ae1732b873b26250d9b8500244429cb9e3751fc23012e27e969c1426da',
   'lib/eda/candidate.ts': '94f79ef985d6ff3301f3c902871b912d77229039bcbcc8d8ea56c7625b649115',
   'lib/eda/completion-bff.ts': '77df5538e99fbe17289781c66447877c1cabfb97e996f56261d0735f07aa3da9',
   'lib/eda/completion-consent-list.ts': '7dad713da1ae78a1d6efeaf2ea8722ef9ce4c8443db4e3201e61382185996175',
@@ -264,12 +264,12 @@ const reviewedHashes = Object.freeze({
   'lib/eda/messaging.ts': '7c1ab289d88e0548965842dee4681b18eb6811afa30e3a5805e826fcddb3c722',
   'app/api/webhooks/paymongo/route.ts': '5fafa793573492d260e044bd08538aa6319b0a14c99ab97ef88f6876af62e6df',
   'tests/paymongo-webhook.test.ts': '34a99551283f302c713ba57ab2b16ddda5d0b82011a4496e854950e7a5d2cb7a',
-  'lib/eda/mode-policy.ts': 'bf88a04579ea6eb4e7b62e5914e32bbcbe341a8baf02c17d05d2a64743c6a50b',
+  'lib/eda/mode-policy.ts': 'f670fad12c1345619591910d356873e06e20c6d5d1d6533a3433af0a2f82c033',
   'lib/eda/patient-onboarding.ts': 'bf14670643dc52a6693e4bb8ea452b247b43834246196f28554d9686673e092d',
   'lib/eda/patient-record-notice.ts': '966b336c56669936b94c6470a6598802335f0509f562e2373142f841a97db35c',
   'lib/eda/patient-workflow.ts': '81de5bf45249c1d71da5f7df9fda58866fcbd3a998cc5ca50e4b01b277533f4b',
   'lib/eda/payment-bff.ts': '370dc6a9c0b25374168c6e5b0982c3a8559ad37f5f16234451b3cec3959ba8d8',
-  'lib/eda/payment-dto.ts': '8a84a18207e46237da2876dee3d82b33724973f6dbe92dc1b4285e4469ed248a',
+  'lib/eda/payment-dto.ts': '1949f6cfe39c0de393cabf87980bff0bd7d1729a33bce3041f72884c9c4cbe4d',
   'lib/eda/payment.ts': 'f108996aaaaef9917b8ae6cc687110f73b3e72e3b7823b0625cff647718fa0d0',
   'lib/eda/portal-doctor-provision-bff.ts': '6df5fc7d2edcd352afc0ee4a2b83e33a3d1e44b2142b0be6f04847d380ac0a52',
   'lib/eda/portal-integrations-bff.ts': 'ff51b7ebe5e6acc3dca8c17b04cd2a2ad08964ee1200edbfddeb9bf4ea45e7b0',
@@ -295,7 +295,7 @@ const reviewedHashes = Object.freeze({
   'lib/eda/request-body.ts': '7a78782d69c435e689b110eee50541ed73795c6bfcdb2aaa43ca6da10c71b0d5',
   'lib/eda/stream-bff.ts': '2fa4d988f94763e0876d4b4995c843c155846c1a61dd96ad537fed6ed01e32c7',
   'lib/eda/stream-transport.ts': 'ada0197f643603eb27a9659728a2629b0301ea96e81477afa5b737730037fd5d',
-  'lib/eda/transport.ts': 'bbaebfa10c2b2038674ebf800e497678419e827e50b3ccddb46cfd6eee4d35e9',
+  'lib/eda/transport.ts': 'e8d732e44b7e266023f0e2581ffa617df1a91ff262bb315915a1614b90ae1864',
   'app/api/internal/vital/readiness/route.ts': 'b7ffb181f5babb03300373584259088eb10b1d57494b09f579d93aa5183a0877',
   'tests/eda-readiness.test.ts': 'a37c0db033d0143465be8faf2472406e4a4ed75cb86000c6947ee1591cb2c16a',
   'lib/eda/video-cookie.ts': 'eb9a0292fa6fc35c3fd1a70a8f12d9cb54a5d2f7eed15b4834b8adf8e92e5936',
@@ -395,6 +395,9 @@ const reviewedHashes = Object.freeze({
   'lib/eda/retired-intake-brief.ts': '4b090dd9df002ffe9c8e285430d74dc3fc9378c89f928e366880dabd95079401',
   'lib/eda/doctor-credentials.ts': 'e8f47429ddab6b00041655e791d6df906ab3b632bb9d7538c7b148baef95423c',
   'tests/doctor-credentials.test.ts': '37baa1aa269baf0d474ccde4e995d66e2dd9f5e637f96e6b437c466a2cf391df',
+  'app/api/webhooks/maya/route.ts': '846c3c7fa6c60599b9ca13c295026f512c4c16ccb0300e1bdabba1d7fe1415bd',
+  'lib/maya-webhook.ts': 'b9cb9764e6517261f059c9a7163d7c88fda0890619ba1e37fdc326e58fa4063b',
+  'tests/maya-webhook.test.ts': '6bc71aad13246869efb39f4b4087840491431eba9d2fbc972e0301c07fd779bb',
 });
 
 const families = {
@@ -427,6 +430,7 @@ const families = {
     statuses: [200, 400, 403, 404, 409, 413, 503], deps: ['Gateway dispute transport', 'Services Appointment'],
     flags: ['VITAL_EDA_ENABLED', 'VITAL_EDA_APPOINTMENT_ENABLED', 'VITAL_TRACE_DISPUTES_ENABLED'],
   },
+  mayaWebhook: {owner:'Services Payment',entry:'lib/maya-webhook.ts',dispatch:'receiveMayaWebhook',files:['lib/eda/transport.ts'],tests:['maya-webhook.test.ts'],request:'Enabled POST, ingress shared secret, bounded Maya identifiers, signed mTLS service relay',response:'200 only after durable notification inbox; worker retrieves authoritative payment',statuses:[200,400,401,404,413,415,503],deps:['Maya sandbox','Integrations Payment inbox'],flags:['VITAL_EDA_ENABLED','VITAL_EDA_PAYMENT_ENABLED','VITAL_MAYA_WEBHOOK_ENABLED']},
   paymongoWebhook: { owner: 'Services Payment', files: ['lib/eda/transport.ts'], tests: ['paymongo-webhook.test.ts'],
     request: 'PayMongo sandbox signature and raw JSON up to 32 KiB; Web relays via signed mTLS',
     response: 'JSON acknowledgment after verified receipt and durable reconciliation scheduling',
@@ -684,6 +688,7 @@ GET /api/doctor/records/files/[assetId]/file`);
 add('recordsIntegration', `
 GET,POST /integrations/v1/prescriptions
 GET,POST /integrations/v1/medical-certificates`);
+add('mayaWebhook','POST /api/webhooks/maya');
 add('paymongoWebhook', 'POST /api/webhooks/paymongo');
 add('video', `
 GET,DELETE /api/doctor/google-meet
@@ -1080,7 +1085,7 @@ export function reviewRouteContract(route, options = {}) {
     try {
       const environment = Object.fromEntries(['VITAL_EDA_ENABLED', 'VITAL_EDA_APPOINTMENT_ENABLED', 'VITAL_EDA_COMPLETION_ENABLED', 'VITAL_EDA_PAYMENT_ENABLED',
         'VITAL_EDA_RECORDS_ENABLED', 'VITAL_EDA_VIDEO_ENABLED', 'VITAL_EDA_MESSAGING_ENABLED', 'VITAL_EDA_MESSAGE_HOLDS_ENABLED', 'VITAL_EDA_SSE_ENABLED', 'VITAL_EDA_PROFILE_QR_ENABLED','VITAL_AI_ENABLED','VITAL_AI_PATIENT_ENABLED','VITAL_AI_SANDBOX_ENABLED','VITAL_AI_ANALYTICS_ENABLED'].map(name => [name, 'true']));
-      environment.VITAL_PAYMONGO_WEBHOOK_ENABLED = 'true';
+      environment.VITAL_PAYMONGO_WEBHOOK_ENABLED = 'true';environment.VITAL_MAYA_WEBHOOK_ENABLED='true';
       environment.VITAL_TRACE_DISPUTES_ENABLED = 'true';
       const ingress = rule.family === 'readiness' ? null : ingressProbe(examples(path), method, read, environment);
       frontDoor = rule.family === 'readiness'
@@ -1100,7 +1105,7 @@ export function reviewRouteContract(route, options = {}) {
     const foreign = ['portal', 'recordsIntegration'].includes(rule.family);
     const publicRoute = rule.family === 'address' || rule.family === 'registration' || rule.family === 'auth' && !/\/me\/|\/password\/change$|\/picture$|\/credentials$/.test(path);
     const bearerOnly = ['/api/auth/me/password', '/api/auth/password/change'].includes(path);
-    const authentication = rule.family === 'paymongoWebhook' ? 'PayMongo sandbox signature verified by Services after signed mTLS relay'
+    const authentication = rule.family==='mayaWebhook'?'Ingress secret at Web and signed mTLS service relay; notifications require authoritative Maya retrieval':rule.family === 'paymongoWebhook' ? 'PayMongo sandbox signature verified by Services after signed mTLS relay'
       : rule.family === 'traceDisputeCallback' ? 'Gateway shared secret and target-specific adapter key; signed service actor over Web mTLS'
       : rule.family === 'readiness' ? 'Constant-time X-Gateway-Secret check at Web; verified mTLS to Services; no user or actor assertion'
       : foreign ? 'Gateway-secret validated X-User-* source and source expiry; signed scoped Services delegation; no local-role impersonation'
@@ -1117,7 +1122,7 @@ export function reviewRouteContract(route, options = {}) {
     if (rule.family === 'stream') owner = path.includes('/messages/') ? 'Services Messaging SSE' : 'Services Appointment SSE';
     const row = { method, publicPath: path, family: rule.family, targetOwner: owner,
       caller: rule.family === 'readiness' ? 'Gateway server readiness probe; not browser' : foreign ? 'Gateway-forwarded foreign portal/staff' : internal ? 'internal service, not browser' : rule.family === 'video' && path.endsWith('/callback') ? 'browser OAuth callback navigation' : 'Web browser/BFF consumer',
-      authentication: rule.family === 'video' ? 'Retired endpoint; no user session or provider work' : authentication, requiredRole: rule.family === 'video' ? 'public retirement response only' : rule.family === 'paymongoWebhook' ? 'PayMongo sandbox provider' : roleFor(path, method, rule.family),
+      authentication: rule.family === 'video' ? 'Retired endpoint; no user session or provider work' : authentication, requiredRole: rule.family==='mayaWebhook'?'Maya sandbox provider':rule.family === 'video' ? 'public retirement response only' : rule.family === 'paymongoWebhook' ? 'PayMongo sandbox provider' : roleFor(path, method, rule.family),
       dispatch: { wrapper: source, handlerSource: entry?.file ?? null, implementation: binding?.file ?? null, symbol: dispatch ?? 'local explicit response', policy: dispatchPolicy, frontDoor },
       requestDto: { summary: requestDetails[path] ?? family.request, staticValidatorReferences: facts.validators, note: 'References include shared family branches, not proof every branch runs for this method.' },
       responseDto: { summary: family.response, schemaFiles: files.filter(file => /dto|composition|compatibility/.test(file)) },
