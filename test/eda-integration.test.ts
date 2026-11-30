@@ -22,6 +22,7 @@ import { videoLiveScenarios,videoLiveConfiguration } from './helpers/video-live.
 import { messagingLiveScenarios, messagingLiveConfiguration } from './helpers/messaging-live.js';
 import { remainingOwnersLiveScenarios } from './helpers/remaining-owners-live.js';
 import { utcPgTypes,configureUtcDateParameters } from '../src/eda/infrastructure/utc-types.js';
+import { createMayaWebhook } from '../src/eda/modules/payment/maya-webhook.js';
 
 // Never import dotenv or createDatabases: the runtime DB names are deliberately forbidden here.
 function configuration(environment: NodeJS.ProcessEnv) {
@@ -206,6 +207,38 @@ test('EDA isolated PostgreSQL and RabbitMQ integration', {
         assert.equal((await pool.query('SELECT 1 FROM outbox_events WHERE id=$1', [effect.eventId])).rowCount, 1);
         // Prevent unrelated pending fixture work from entering subsequent lease tests.
         await pool.query('UPDATE outbox_events SET status=$2 WHERE id=$1', [effect.eventId, 'published']);
+      }
+    });
+
+    await t.test('Maya PostgreSQL inbox grants allow durable deduplication and worker scheduling', async () => {
+      const pool = pools[1]!;
+      const paymentId = randomUUID(), reference = randomUUID(), sessionId = randomUUID();
+      const actor = { authId: randomUUID(), role: 'service', serviceId: 'vital-web',
+        resource: 'payments:maya-webhook', correlationId: randomUUID(), scopes: ['payments.webhook.receive'], isSuperAdmin: false } as const;
+      const webhook = createMayaWebhook(pool);
+      const payload = { id: sessionId, requestReferenceNumber: reference, paymentStatus: 'PAYMENT_SUCCESS' };
+      try {
+        const grants = await pool.query(`SELECT
+          has_table_privilege('vital_integrations_api', 'maya_webhook_notifications', 'INSERT') AS api_insert,
+          has_table_privilege(current_user, 'maya_webhook_notifications', 'SELECT') AS worker_read,
+          has_table_privilege(current_user, 'maya_webhook_notifications', 'UPDATE') AS worker_update`);
+        assert.deepEqual(grants.rows[0], { api_insert: true, worker_read: true, worker_update: true });
+        await pool.query(`INSERT INTO payments (id,"appointmentId","billingLineageId","paymentProvider",status,"updatedAt","currentCheckoutOperationId")
+          VALUES ($1,$2,$3,'maya','pending',NOW(),$4)`, [paymentId, randomUUID(), randomUUID(), reference]);
+        const sender = { ...actor, scopes: [...actor.scopes] };
+        await Promise.all([webhook.receive(sender, payload), webhook.receive(sender, payload)]);
+        assert.equal(await webhook.drain(), 1);
+        assert.equal(await webhook.drain(), 0);
+        const inbox = await pool.query('SELECT "processedAt" FROM maya_webhook_notifications WHERE "paymentId"=$1', [sessionId]);
+        assert.equal(inbox.rowCount, 1);
+        assert.ok(inbox.rows[0].processedAt);
+        const payment = await pool.query('SELECT status,"paidAt","nextReconcileAt" FROM payments WHERE id=$1', [paymentId]);
+        assert.equal(payment.rows[0].status, 'pending');
+        assert.equal(payment.rows[0].paidAt, null);
+        assert.ok(payment.rows[0].nextReconcileAt);
+      } finally {
+        await pool.query('DELETE FROM maya_webhook_notifications WHERE "paymentId"=$1', [sessionId]);
+        await pool.query('DELETE FROM payments WHERE id=$1', [paymentId]);
       }
     });
 

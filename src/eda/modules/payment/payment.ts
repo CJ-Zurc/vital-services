@@ -209,11 +209,19 @@ export function createPaymentModule(config: {
         if (op.leaseOwner !== owner || op.status !== "pending") return result(row, op.status, op.id);
         op.status = definite ? "failed" : "unknown"; op.error = definite ? "PROVIDER_REQUEST_REJECTED" : "PROVIDER_OUTCOME_UNKNOWN";
         op.leaseOwner = null; op.leaseUntil = null; await tx.saveOperation(op);
-        row.reviewRequired = true; row.reviewCode = op.error;
+        const rejectedMayaCreation = kind === "maya" && definite && op.operationType === "checkout"
+          && !row.checkoutSessionId && !op.providerId;
+        if (rejectedMayaCreation) {
+          row.status = "failed";
+          row.failedAt = new Date(now()).toISOString();
+        } else {
+          row.reviewRequired = true;
+          row.reviewCode = op.error;
+        }
         if(op.operationType==="checkout")row.nextReconcileAt=definite?null:delay(Math.min(900,60*2**Math.max(0,op.attempts-1)),now());
         const providerCode=typeof error==="object"&&error!==null&&"code" in error&&/^(?:PAYMONGO|MAYA|PAYMENT)_[A-Z0-9_]{1,80}$/.test(String(error.code))?String(error.code):"CHECKOUT_PROCESSING_ERROR";
         console.warn(JSON.stringify({event:"payment.operation_unresolved",operationId:op.id,correlationId,providerCode}));
-        await effect(tx, row, "review_requested", actor, correlationId);
+        await effect(tx, row, rejectedMayaCreation ? "status_changed" : "review_requested", actor, correlationId);
         const outcome = result(row, op.status, op.id);
         if(kind!=='maya'&&op.status==='unknown'&&retryableCheckout(op,row)){outcome.recoveryState='retrying';outcome.retryAfterSeconds=Math.min(900,60*2**Math.max(0,op.attempts-1));}
         return input ? saved(tx, input, outcome) : outcome;
@@ -260,7 +268,11 @@ export function createPaymentModule(config: {
       if(!provider.checkoutContext||op.requestBody?.checkoutContext!==provider.checkoutContext)return null;
       op.status='pending';op.leaseOwner=owner;op.leaseUntil=delay(60,now());await tx.saveOperation(op);return{row,op};
     });
-    if(!claim)return result(await store.byId(snapshot.id),'unknown');
+    if (!claim) {
+      const row = await store.byId(snapshot.id);
+      const current = (await store.operationsForPayment(snapshot.id)).find(op => op.id === row?.currentCheckoutOperationId);
+      return result(row, current?.status === "failed" ? "failed" : "unknown", current?.id);
+    }
     try{
       const observation=await provider.retrieveByReference!(claim.op.id),context=await contextForOutcome(claim.row);
       return await store.transaction(snapshot.billingLineageId,async tx=>{
@@ -376,9 +388,18 @@ export function createPaymentModule(config: {
           const current=row.currentCheckoutOperationId?(await tx.operationsForPayment(row.id)).find(o=>o.id===row.currentCheckoutOperationId):null;
           if(row.currentCheckoutOperationId&&!current)fail(409,'PAYMENT_OPERATION_STATE_INVALID');
           if(current)key=current.operationKey;
-          if(!current||row.status==='failed'&&!row.reviewRequired&&current.status==='completed'){
+          const verifiedClosed = row.status === "failed" && !row.reviewRequired && current?.status === "completed";
+          const rejectedCreation = current?.status === "failed" && current.operationType === "checkout"
+            && current.error === "PROVIDER_REQUEST_REJECTED" && !current.providerId && !current.leaseOwner
+            && !row.checkoutSessionId && !row.providerPaymentId
+            && (!row.reviewRequired || row.reviewCode === "PROVIDER_REQUEST_REJECTED");
+          if (!current || verifiedClosed || rejectedCreation) {
             row.currentCheckoutOperationId=randomUUID();key=`checkout:${row.billingLineageId}:${row.currentCheckoutOperationId}`;
-            row.checkoutSessionId=null;row.checkoutUrl=null;row.providerPaymentId=null;row.failedAt=null;row.checkoutState=null;row.status='pending';await tx.savePayment(row);
+            row.checkoutSessionId = null; row.checkoutUrl = null; row.providerPaymentId = null;
+            row.failedAt = null; row.checkoutState = null; row.status = "pending";
+            row.nextReconcileAt = null; row.lastReconciledAt = null; row.reconcileFailures = 0;
+            if (rejectedCreation) { row.reviewRequired = false; row.reviewCode = null; }
+            await tx.savePayment(row);
           }
         }
         const existing = await tx.operation(key);

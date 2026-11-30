@@ -426,9 +426,56 @@ test('Maya explicit retry after verified expiry creates a distinct retained atte
  const f=mayaFixture();await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());f.expire();f.advance();await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());
  const old=[...f.store.operations.values()][0]!.id;await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());assert.equal(f.posts(),2);assert.equal(f.store.operations.size,2);assert.notEqual((await f.store.byAppointment(f.context.appointmentId))?.currentCheckoutOperationId,old);
 });
-test('Maya selection leaves PayMongo uncertainty untouched and requires rebooking',async()=>{
- const f=mayaFixture();const legacy=createPaymentModule({store:f.store,billing:f.billing,provider:{...f.provider,kind:'paymongo'},appOrigin:'https://vital.test',enabled:true,clock:f.now});const command=f.metadata();await legacy.checkout(f.actor(),f.context.appointmentId,command);const before=structuredClone([...f.store.payments.values()]);
- await assert.rejects(f.module.checkout(f.actor(),f.context.appointmentId,command),{code:'PAYMENT_LEGACY_PROVIDER_REBOOK_REQUIRED'});await assert.rejects(f.module.checkout(f.actor(),f.context.appointmentId,f.metadata()),{code:'PAYMENT_LEGACY_PROVIDER_REBOOK_REQUIRED'});assert.deepEqual([...f.store.payments.values()],before);
+
+test("Maya definitive rejection is replayable and a new command can start one replacement attempt", async () => {
+  const f = mayaFixture();
+  const createCheckout = f.provider.createCheckout;
+  let rejections = 0;
+  f.provider.createCheckout = async () => {
+    rejections += 1;
+    throw new ProviderError("MAYA_HTTP_401", true);
+  };
+  const command = f.metadata();
+  const first = await f.module.checkout(f.actor(), f.context.appointmentId, command);
+  assert.equal(first.operationStatus, "failed");
+  assert.equal(first.payment?.status, "failed");
+  assert.equal(first.payment?.reviewRequired, false);
+  assert.deepEqual(await f.module.checkout(f.actor(), f.context.appointmentId, command), first);
+  const refreshed = await f.module.reconcile(f.actor("payments.reconcile"), f.context.appointmentId, f.metadata());
+  assert.equal(refreshed.operationStatus, "failed");
+  assert.equal(refreshed.operationId, first.operationId);
+  assert.equal(rejections, 1);
+
+  f.provider.createCheckout = createCheckout;
+  const results = await Promise.all([f.metadata(), f.metadata()].map(metadata =>
+    f.module.checkout(f.actor(), f.context.appointmentId, metadata)));
+  assert.equal(f.posts(), 1);
+  assert.equal(f.store.operations.size, 2);
+  assert.equal([...f.store.operations.values()].find(op => op.id === first.operationId)?.status, "failed");
+  assert.ok(results.some(value => value.payment?.checkoutUrl));
+});
+test("Maya selection preserves PayMongo uncertainty through cancellation and starts only on a new lineage", async () => {
+  const f = mayaFixture();
+  const legacy = createPaymentModule({ store: f.store, billing: f.billing,
+    provider: { ...f.provider, kind: "paymongo", async createCheckout() { throw new ProviderError("PAYMONGO_TIMEOUT", false); } },
+    appOrigin: "https://vital.test", enabled: true, clock: f.now });
+  const command = f.metadata();
+  const originalAppointment = f.context.appointmentId;
+  const outcome = await legacy.checkout(f.actor(), originalAppointment, command);
+  assert.equal(outcome.operationStatus, "unknown");
+  const original = structuredClone(await f.store.byAppointment(originalAppointment));
+  for (const metadata of [command, f.metadata()]) {
+    await assert.rejects(f.module.checkout(f.actor(), originalAppointment, metadata), { code: "PAYMENT_LEGACY_PROVIDER_REBOOK_REQUIRED" });
+  }
+  f.context.status = "cancelled";
+  f.context.payable = false;
+  await f.module.applyAppointmentIntent(f.intent("expire"), randomUUID());
+  assert.deepEqual(await f.store.byAppointment(originalAppointment), original);
+  // Model a new Core booking after the operator has separately verified the PayMongo outcome.
+  Object.assign(f.context, { appointmentId: randomUUID(), billingLineageId: randomUUID(), intentId: randomUUID(), status: "approved", payable: true });
+  assert.equal((await f.module.checkout(f.actor(), f.context.appointmentId, f.metadata())).payment?.paymentProvider, "maya");
+  assert.equal(f.posts(), 1);
+  assert.deepEqual(await f.store.byAppointment(originalAppointment), original);
 });
 
 

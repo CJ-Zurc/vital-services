@@ -37,7 +37,7 @@ Web environment file:
 VITAL_EDA_ENABLED=true
 VITAL_EDA_PAYMENT_ENABLED=true
 VITAL_MAYA_WEBHOOK_ENABLED=true
-VITAL_MAYA_WEBHOOK_INGRESS_SECRET_FILE=/run/vital-config/maya-webhook-ingress-secret
+VITAL_MAYA_WEBHOOK_INGRESS_SECRET_FILE=/run/secrets/maya_webhook_ingress
 ```
 
 Keep the existing valid `VITAL_BFF_SERVICE_AUTH_ID`, mTLS certificates, signing configuration, Gateway/session settings and database/broker configuration. The application origin remains the current patient-facing origin; change it only if that UI moves to a different origin. It is separate from the port-443 webhook origin.
@@ -45,14 +45,14 @@ Keep the existing valid `VITAL_BFF_SERVICE_AUTH_ID`, mTLS certificates, signing 
 ### Secret files and mounts
 
 - Create `maya-public-key` and `maya-secret-key` with the keys generated in Maya **Sandbox**, each containing only its key. Mount both read-only at the paths above into API and worker. Web receives neither provider key.
-- Generate a separate random ingress secret (at least 32 characters, preferably 32 random bytes encoded as hex). Mount it read-only into Web at its configured path. Configure the same value in the trusted HTTPS ingress.
+- Generate a separate 32-byte random ingress secret encoded as hex. The root staging overlay mounts it in Web at `/run/secrets/maya_webhook_ingress`. Configure the same value in the trusted HTTPS ingress.
 - Restrict file permissions to required service identities. Do not put keys in `NEXT_PUBLIC_*`, Git, screenshots, URLs, shell command history or this handoff. Key prefixes alone do not prove sandbox access; verify the account dashboard and the sandbox endpoint.
 - When Maya is selected, Services no longer requires `PAYMONGO_SECRET_KEY` or a PayMongo webhook secret to start. Set `VITAL_PAYMONGO_WEBHOOK_ENABLED=false` in Web and Services. Remove old mounts only after checking no legacy consumer still needs them; historical data must not be deleted.
 - New .env.example entries are documentation, not active secrets or deployment changes.
 
 ### Root deployment work required from the lead
 
-The root repository was intentionally left unchanged. Update its API/worker/Web environment templates and mounted secret files through the owning deployment process. Root `scripts/vital-bff-policy.mjs` uses an allowlist: add **only** `VITAL_MAYA_WEBHOOK_ENABLED` and `VITAL_MAYA_WEBHOOK_INGRESS_SECRET_FILE` for Web, not provider credentials. Check any additional environment-schema checks before deployment.
+Use the companion root deployment revision for the API/worker/Web environment templates, staging ingress mount and Caddy routing. Follow the root [staging maintenance runbook](../../docs/deployment/staging-server-maintenance-cheatsheet.md#vital-maya-sandbox-cutover) for preflight, legacy inventory, rollout and recovery.
 
 ## Port-443 webhook routing
 
@@ -82,10 +82,10 @@ No live payment-mode switch is implemented. Non-sandbox Maya configuration is re
 - Create Checkout uses the public key. Retrieval uses the secret key. Hosted URLs are restricted to `https://payments-web-sandbox.paymaya.com/`; browser redirects never prove payment.
 - Authoritative retrieval must match the stored reference, payment/session ID, amount and currency. Appointment ownership/lineage/version checks remain in place. Only verified success advances payment-dependent appointment behavior; authorization/processing states do not count as paid.
 - Ambiguous creation is recovered through retrieval by reference, not another blind POST or PayMongo's idempotency policy. Multiple/no reference matches remain unresolved. A pending transaction whose original redirect URL was lost is not given a fabricated URL; verified paid outcomes can still reconcile. Persistent ambiguity needs investigation before another attempt.
-- Explicit retry after a verified closed/failed attempt creates a new retained operation/reference. Unknown attempts cannot be replaced blindly. Known checkout IDs use ordinary retrieval.
+- Explicit retry after a definitive creation rejection with no provider session, or a verified closed/failed attempt, creates a new operation and retains the earlier reference. Unknown attempts continue through retrieval using their original reference. Known checkout IDs use ordinary retrieval.
 - Notifications are hints to reconcile, never authority to mark paid. Duplicate/out-of-order notifications cannot create additional payments or regress verified success.
 - New return page: `/payment/return`; historical `/payment/paymongo/return` remains compatible. HTTP 202 stays unresolved. Checkout navigation uses the current tab. No dedicated staff-review page was introduced.
-- PayMongo records are never converted to Maya. Unpaid/uncertain legacy appointments show an explanation to cancel/rebook under existing rules for Maya testing. Old holds/history remain; Maya workers select Maya work rather than repeatedly consuming legacy due records.
+- Inventory legacy attempts with the root read-only PayMongo inventory. Confirm a legacy payment is closed and unpaid before using the existing cancellation flow and booking a new appointment for Maya. Preserve historical payments, uncertain operations, and their holds.
 - Receipts and completion checks use provider-neutral identifiers. Previously saved PDF bytes/hashes remain authoritative. Collections include verified Maya and historical PayMongo activity with a provider breakdown; externally confirmed refunds remain excluded.
 - F2F remains booking-only. Existing virtual acceptance, payment eligibility, cancellation/rescheduling policies, and signed transport stay in effect.
 
