@@ -15,6 +15,21 @@ test('Maya creates checkout with public key and exact amount; reads use secret k
 test('Maya reference recovery requires exactly one provider transaction',async()=>{
  for(const values of [[],[payment,payment]]){const provider=createMayaProvider({publicKey:'pk-test',secretKey:'sk-test',fetcher:async()=>Response.json(values)});await assert.rejects(provider.retrieveByReference!(operationId));}
 });
+test('Maya accepts checkout redirects only on the approved sandbox hosts', async () => {
+  for (const host of ['payments-web-sandbox.paymaya.com', 'payments-web-sandbox.maya.ph']) {
+    const redirectUrl = 'https://' + host + '/v2/checkout?id=' + checkoutId;
+    const provider = createMayaProvider({ publicKey: 'pk-test', secretKey: 'sk-test',
+      fetcher: async () => Response.json({ checkoutId, redirectUrl }) });
+    assert.equal((await provider.createCheckout(input)).checkoutUrl, redirectUrl);
+  }
+  for (const redirectUrl of ['http://payments-web-sandbox.maya.ph/a', 'https://payments.maya.ph/a',
+    'https://payments-web-sandbox.maya.ph.evil.test/a', 'https://payments-web-sandbox.maya.ph:443/a',
+    'https://user@payments-web-sandbox.maya.ph/a', 'https://payments-web-sandbox.maya.ph/\\evil.test']) {
+    const provider = createMayaProvider({ publicKey: 'pk-test', secretKey: 'sk-test',
+      fetcher: async () => Response.json({ checkoutId, redirectUrl }) });
+    await assert.rejects(provider.createCheckout(input), /MAYA_URL_INVALID/);
+  }
+});
 test('Maya rejects malformed amounts, unrecognized statuses, invalid dates, unsafe URLs and failed transport',async()=>{
  assert.equal(mayaCentavos('499.95'),49995);assert.throws(()=>mayaCentavos(1.001));
  for(const raw of [{...payment,amount:1.001},{...payment,paymentStatus:'UNKNOWN'},{...payment,updatedAt:'bad'},{...payment,updatedAt:undefined,createdAt:'2026-11-30T09:00:00Z'},{...payment,isPaid:false},{...payment,paymentStatus:'PAYMENT_FAILED'},null]){const provider=createMayaProvider({publicKey:'pk-test',secretKey:'sk-test',fetcher:async()=>Response.json(raw)});await assert.rejects(provider.retrieveCheckout(checkoutId));}
