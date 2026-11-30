@@ -3,6 +3,8 @@ import { z } from "zod";
 import { boundedJsonReceipt } from "../../infrastructure/http-receipt.js";
 
 export interface CheckoutObservation {
+  paymentRequestId?: string | null;
+  captureIds?: string[];
   referenceNumber?:string;
   reversed?:boolean;
   checkoutSessionId: string;
@@ -29,7 +31,8 @@ export interface RefundObservation {
 }
 
 export interface PaymentProvider {
-  kind?:"paymongo"|"maya";
+  kind?:"paymongo"|"maya"|"xendit";
+  canonicalCheckoutRequest?(input: Parameters<PaymentProvider['createCheckout']>[0]): Record<string, unknown>;
   retrieveByReference?(reference:string):Promise<CheckoutObservation>;
   checkoutContext?: string;
   createCheckout(input: {

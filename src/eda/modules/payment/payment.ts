@@ -113,7 +113,7 @@ export function createPaymentModule(config: {
       || observed.appointmentId !== (row.providerOriginAppointmentId ?? row.appointmentId) || observed.billingLineageId !== row.billingLineageId
       || row.checkoutSessionId && observed.checkoutSessionId !== row.checkoutSessionId
       || row.paymentIntentId && observed.paymentIntentId !== row.paymentIntentId
-      || row.paymongoPaymentId && observed.paymentId && observed.paymentId !== row.paymongoPaymentId
+      || row.providerPaymentId && observed.paymentId && observed.paymentId !== row.providerPaymentId
       || !safeDate(observed.paidAt) || observed.status === "paid" && (!observed.paidAt || !observed.paymentId)) fail(409, "PAYMENT_PROVIDER_BINDING_INVALID");
   }
   function validateRefund(observed: RefundObservation, row: PaymentRow) {
@@ -125,6 +125,7 @@ export function createPaymentModule(config: {
     catch { return null; }
   }
   function applyCheckout(row: PaymentRow, observation: CheckoutObservation, context: BillingContext | null) {
+    if(row.paymentProvider==='xendit' && observation.referenceNumber!==row.currentCheckoutOperationId)fail(409,'PAYMENT_PROVIDER_BINDING_INVALID');
     if(row.paymentProvider==='maya'){
       if(!row.currentCheckoutOperationId||observation.referenceNumber!==row.currentCheckoutOperationId)fail(409,'PAYMENT_PROVIDER_BINDING_INVALID');
       observation={...observation,appointmentId:row.providerOriginAppointmentId??row.appointmentId,billingLineageId:row.billingLineageId};
@@ -134,6 +135,7 @@ export function createPaymentModule(config: {
     row.checkoutSessionId = observation.checkoutSessionId; row.checkoutUrl = observation.checkoutUrl??row.checkoutUrl;
     row.paymentIntentId = observation.paymentIntentId;
     row.providerPaymentId=observation.paymentId??row.providerPaymentId??null;
+    if(row.paymentProvider==='xendit'){row.xenditPaymentRequestId=observation.paymentRequestId??row.xenditPaymentRequestId??null;if(observation.captureIds?.length)row.xenditCaptureIds=observation.captureIds;}
     if(row.paymentProvider==='paymongo')row.paymongoPaymentId=observation.paymentId??row.paymongoPaymentId;
     if(observation.reversed&&row.paidAt){row.reviewRequired=true;row.reviewCode='PAYMENT_REVERSED';}
     row.checkoutState = observation.checkoutState;
@@ -191,7 +193,7 @@ export function createPaymentModule(config: {
         const firstPaid = "checkoutSessionId" in observation ? applyCheckout(row, observation, context) : (applyRefund(row, observation), false);
         if(recovering && context?.payable && row.reviewCode==="PROVIDER_OUTCOME_UNKNOWN"){row.reviewRequired=false;row.reviewCode=null;}
         claimed.status = "completed"; claimed.providerId = "checkoutSessionId" in observation ? observation.checkoutSessionId : observation.refundId;
-        claimed.result = { providerId: claimed.providerId }; claimed.error = null; claimed.leaseOwner = null; claimed.leaseUntil = null;
+        claimed.result = "checkoutSessionId" in observation ? {providerId:claimed.providerId,paymentRequestId:observation.paymentRequestId??null,paymentId:observation.paymentId,captureIds:observation.captureIds??[]} : { providerId:claimed.providerId }; claimed.error = null; claimed.leaseOwner = null; claimed.leaseUntil = null;
         await tx.saveOperation(claimed);
         row.nextReconcileAt = ["paid", "refunded", "failed", "refund_failed", "non_refundable"].includes(row.status) ? null : delay(60, now());
         await effect(tx, row, firstPaid ? "paid" : operation.operationType === "refund" ? "refund_requested" : "status_changed", actor, correlationId, firstPaid);
@@ -209,9 +211,9 @@ export function createPaymentModule(config: {
         if (op.leaseOwner !== owner || op.status !== "pending") return result(row, op.status, op.id);
         op.status = definite ? "failed" : "unknown"; op.error = definite ? "PROVIDER_REQUEST_REJECTED" : "PROVIDER_OUTCOME_UNKNOWN";
         op.leaseOwner = null; op.leaseUntil = null; await tx.saveOperation(op);
-        const rejectedMayaCreation = kind === "maya" && definite && op.operationType === "checkout"
+        const rejectedCheckoutCreation = kind !== "paymongo" && definite && op.operationType === "checkout"
           && !row.checkoutSessionId && !op.providerId;
-        if (rejectedMayaCreation) {
+        if (rejectedCheckoutCreation) {
           row.status = "failed";
           row.failedAt = new Date(now()).toISOString();
         } else {
@@ -219,11 +221,11 @@ export function createPaymentModule(config: {
           row.reviewCode = op.error;
         }
         if(op.operationType==="checkout")row.nextReconcileAt=definite?null:delay(Math.min(900,60*2**Math.max(0,op.attempts-1)),now());
-        const providerCode=typeof error==="object"&&error!==null&&"code" in error&&/^(?:PAYMONGO|MAYA|PAYMENT)_[A-Z0-9_]{1,80}$/.test(String(error.code))?String(error.code):"CHECKOUT_PROCESSING_ERROR";
+        const providerCode=typeof error==="object"&&error!==null&&"code" in error&&/^(?:PAYMONGO|MAYA|XENDIT|PAYMENT)_[A-Z0-9_]{1,80}$/.test(String(error.code))?String(error.code):"CHECKOUT_PROCESSING_ERROR";
         console.warn(JSON.stringify({event:"payment.operation_unresolved",operationId:op.id,correlationId,providerCode}));
-        await effect(tx, row, rejectedMayaCreation ? "status_changed" : "review_requested", actor, correlationId);
+        await effect(tx, row, rejectedCheckoutCreation ? "status_changed" : "review_requested", actor, correlationId);
         const outcome = result(row, op.status, op.id);
-        if(kind!=='maya'&&op.status==='unknown'&&retryableCheckout(op,row)){outcome.recoveryState='retrying';outcome.retryAfterSeconds=Math.min(900,60*2**Math.max(0,op.attempts-1));}
+        if(kind==='paymongo'&&op.status==='unknown'&&retryableCheckout(op,row)){outcome.recoveryState='retrying';outcome.retryAfterSeconds=Math.min(900,60*2**Math.max(0,op.attempts-1));}
         return input ? saved(tx, input, outcome) : outcome;
       });
     }
@@ -259,7 +261,7 @@ export function createPaymentModule(config: {
     const outcome=await operationOutcome(key,snapshot.billingLineageId,owner,null,actor,()=>provider.createCheckout(claim),correlationId,true);
     return outcome;
   }
-  async function recoverMayaCheckout(snapshot:PaymentRow,correlationId:string,actor:Actor|null){
+  async function recoverReferencedCheckout(snapshot:PaymentRow,correlationId:string,actor:Actor|null){
     const owner=randomUUID();
     const claim=await store.transaction(snapshot.billingLineageId,async tx=>{
       const row=await tx.paymentById(snapshot.id);if(!row||row.checkoutSessionId||!row.currentCheckoutOperationId)return null;
@@ -291,7 +293,7 @@ export function createPaymentModule(config: {
   }
   async function reconcileRow(snapshot: PaymentRow, correlationId: string, actor: Actor | null = null) {
     if(!compatible(snapshot))return result(snapshot,snapshot.paidAt?'completed':'unknown');
-    if(kind==='maya'&&!snapshot.checkoutSessionId)return recoverMayaCheckout(snapshot,correlationId,actor);
+    if(kind!=='paymongo'&&!snapshot.checkoutSessionId)return recoverReferencedCheckout(snapshot,correlationId,actor);
     if(!snapshot.checkoutSessionId&&!snapshot.refundId)return recoverCheckout(snapshot,correlationId,actor);
     const owner = randomUUID();
     const claimed = await store.transaction(snapshot.billingLineageId, async tx => {
@@ -315,7 +317,7 @@ export function createPaymentModule(config: {
         if (!row || row.reconcileLeaseOwner !== owner || !row.reconcileLeaseUntil || Date.parse(row.reconcileLeaseUntil) <= now()) fail(409, "PAYMENT_RECONCILE_LEASE_LOST");
         const before = financialHash(row);
         const firstPaid = "checkoutSessionId" in observation ? applyCheckout(row, observation, context) : (applyRefund(row, observation), false);
-        if(row.paymentProvider==='maya'&&row.currentCheckoutOperationId){const op=(await tx.operationsForPayment(row.id)).find(o=>o.id===row.currentCheckoutOperationId);if(op){op.status='completed';op.error=null;await tx.saveOperation(op);}}
+        if(row.paymentProvider!=='paymongo'&&row.currentCheckoutOperationId){const op=(await tx.operationsForPayment(row.id)).find(o=>o.id===row.currentCheckoutOperationId);if(op){op.status='completed';op.error=null;await tx.saveOperation(op);}}
         row.lastReconciledAt = new Date(now()).toISOString(); row.reconcileFailures = 0;
         row.nextReconcileAt = ["paid", "refunded", "failed", "refund_failed", "non_refundable"].includes(row.status) ? null : delay(60, now());
         row.reconcileLeaseOwner = null; row.reconcileLeaseUntil = null;
@@ -345,6 +347,40 @@ export function createPaymentModule(config: {
     active(); if (actor.role !== "admin") fail(403, "PAYMENT_ACTOR_DENIED"); requireScope(actor, scope, resource); await billing.assertAdmin(actor);
   }
   return {
+    /** Worker-only delivery path. No browser route exposes operation selection. */
+    async reconcileProviderAttempt(paymentId: string, operationId: string) {
+      const snapshot = await store.byId(paymentId);
+      if (!snapshot || snapshot.paymentProvider !== 'xendit' || kind !== 'xendit') fail(409, 'XENDIT_ATTEMPT_UNMATCHED');
+      if (snapshot.currentCheckoutOperationId === operationId) {
+        // An authenticated notification may wake a backed-off attempt, but cannot break a live lease.
+        await store.transaction(snapshot.billingLineageId, async tx => {
+          const row = await tx.paymentById(paymentId);
+          if (row) { row.nextReconcileAt = null; row.lastReconciledAt = null; await tx.savePayment(row); }
+        });
+        const outcome = await reconcileRow((await store.byId(paymentId))!, randomUUID());
+        if (['unknown', 'pending'].includes(outcome.operationStatus)) fail(503, 'XENDIT_RECONCILIATION_PENDING');
+        return;
+      }
+      const operation = (await store.operationsForPayment(paymentId)).find(op => op.id === operationId && op.operationType === 'checkout');
+      if (!operation || operation.requestBody?.checkoutContext !== provider.checkoutContext) fail(409, 'XENDIT_ATTEMPT_UNMATCHED');
+      const observation = operation.providerId ? await provider.retrieveCheckout(operation.providerId) : await provider.retrieveByReference!(operation.id);
+      if (observation.referenceNumber !== operationId || observation.amountCentavos !== snapshot.amountCentavos
+        || observation.billingLineageId !== snapshot.billingLineageId
+        || observation.appointmentId !== (snapshot.providerOriginAppointmentId ?? snapshot.appointmentId)) fail(409, 'PAYMENT_PROVIDER_BINDING_INVALID');
+      await store.transaction(snapshot.billingLineageId, async tx => {
+        const row = await tx.paymentById(paymentId), op = await tx.operation(operation.operationKey);
+        if (!row || !op) fail(409, 'XENDIT_ATTEMPT_UNMATCHED');
+        if (op.leaseUntil && Date.parse(op.leaseUntil) > now()) fail(503, 'PAYMENT_OPERATION_LEASE_LOST');
+        op.result = { providerId: observation.checkoutSessionId, paymentId: observation.paymentId,
+          paymentRequestId: observation.paymentRequestId, captureIds: observation.captureIds };
+        op.providerId = observation.checkoutSessionId; op.status = 'completed'; op.error = null;
+        await tx.saveOperation(op);
+        if (observation.status === 'paid' && observation.paymentId !== row.providerPaymentId) {
+          row.reviewRequired = true; row.reviewCode = 'HISTORICAL_CHECKOUT_PAID';
+          await effect(tx, row, 'review_requested', null, randomUUID());
+        }
+      });
+    },
     async verifyAppointmentPaid(row:{id:string;patientAuthId:string;doctorAuthId:string;billingLineageId:string;associationVersion:number},projection:{paymentId:string;sourceVersion:number}) {
       active(); const payment=await store.byId(projection.paymentId);
       if(!payment||payment.providerMode!=="sandbox"||payment.appointmentId!==row.id||payment.patientAuthId!==row.patientAuthId||payment.doctorAuthId!==row.doctorAuthId
@@ -384,7 +420,7 @@ export function createPaymentModule(config: {
             nextReconcileAt: null, lastReconciledAt: null, reconcileFailures: 0, reconcileLeaseOwner: null, reconcileLeaseUntil: null };
           await tx.insertPayment(row); await effect(tx, row, "checkout_prepared", actor, actor.correlationId);
         }
-        if(kind==='maya'){
+        if(kind!=='paymongo'){
           const current=row.currentCheckoutOperationId?(await tx.operationsForPayment(row.id)).find(o=>o.id===row.currentCheckoutOperationId):null;
           if(row.currentCheckoutOperationId&&!current)fail(409,'PAYMENT_OPERATION_STATE_INVALID');
           if(current)key=current.operationKey;
@@ -396,6 +432,7 @@ export function createPaymentModule(config: {
           if (!current || verifiedClosed || rejectedCreation) {
             row.currentCheckoutOperationId=randomUUID();key=`checkout:${row.billingLineageId}:${row.currentCheckoutOperationId}`;
             row.checkoutSessionId = null; row.checkoutUrl = null; row.providerPaymentId = null;
+            row.xenditPaymentRequestId = null; row.xenditCaptureIds = [];
             row.failedAt = null; row.checkoutState = null; row.status = "pending";
             row.nextReconcileAt = null; row.lastReconciledAt = null; row.reconcileFailures = 0;
             if (rejectedCreation) { row.reviewRequired = false; row.reviewCode = null; }
@@ -413,6 +450,7 @@ export function createPaymentModule(config: {
           providerId: null, result: null, error: null, actorAuthId: actor.authId, authorizationIntentId, executionStartedAt: null,
           firstAttemptAt: null, leaseOwner: owner, leaseUntil: delay(60, now()), attempts: 0, requestBody: null, correlationId: actor.correlationId };
         if(op.operationType==='checkout'&&!op.executionStartedAt)op.requestBody={checkoutContext:provider.checkoutContext??null,firstRequest:{operationId:op.id,appointmentId:id,billingLineageId:row.billingLineageId,amountCentavos:row.amountCentavos,currency:'PHP',successUrl:`${origin.origin}/payment/return?appointment=${id}&payment=success`,cancelUrl:`${origin.origin}/payment/return?appointment=${id}&payment=cancelled`}};
+        if(op.requestBody && provider.canonicalCheckoutRequest)op.requestBody.canonicalRequest=provider.canonicalCheckoutRequest(checkoutRequestSchema.parse(op.requestBody.firstRequest));
         op.status = "pending"; op.error = null; op.leaseOwner = owner; op.leaseUntil = delay(60, now()); op.authorizationIntentId = authorizationIntentId;
         if (existing) await tx.saveOperation(op); else await tx.insertOperation(op);
         return { row, op };
@@ -509,7 +547,7 @@ export function createPaymentModule(config: {
     async reviewRefund(actor: Actor, paymentId: string, metadata: PaymentMetadata, body: { expectedVersion: number }) {
       await admin(actor, "payments.review.write", paymentId);
       const snapshot = await store.byId(paymentId); if (!snapshot) fail(404, "PAYMENT_NOT_FOUND");
-      if(snapshot.paymentProvider==='maya'||!compatible(snapshot))fail(409,"PAYMENT_REFUND_MANUAL_REQUIRED");
+      if(snapshot.paymentProvider!=='paymongo'||!compatible(snapshot))fail(409,"PAYMENT_REFUND_MANUAL_REQUIRED");
       const input = command(actor, "review-refund", metadata, body); const owner = randomUUID();
       const claim = await store.transaction(snapshot.billingLineageId, async tx => {
         const old = await replay(tx, input); if (old) return { result: old };
@@ -577,7 +615,7 @@ export function createPaymentModule(config: {
             row.refundReason = "patient_cancelled_within_24h"; row.nextReconcileAt = null;
             await effect(tx, row, "status_changed", null, correlationId); return { result: result(row) };
           }
-          if(row.paymentProvider==='maya'||!compatible(row)){
+          if(row.paymentProvider!=='paymongo'||!compatible(row)){
             if(!row.providerPaymentId||row.reviewRequired)fail(409,'PAYMENT_REFUND_NOT_ELIGIBLE');
             row.status='refund_pending';row.refundEligible=true;row.refundReason=intent.reasonCode??'doctor_cancelled';row.refundRequestedAt=new Date(now()).toISOString();row.nextReconcileAt=null;
             await effect(tx,row,'refund_requested',null,correlationId);return{result:result(row)};

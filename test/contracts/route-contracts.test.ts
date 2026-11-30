@@ -47,7 +47,7 @@ function get(path: string) {
 function method(path: string, verb = 'GET') { return get(path).methods.find((row: any) => row.method === verb); }
 
 test('route contract review maps every current Web route and exported method without claiming runtime parity', () => {
-  assert.equal(current.length, 190, 'A changed route inventory requires explicit source review.');
+  assert.equal(current.length, 191, 'A changed route inventory requires explicit source review.');
   for (const route of current) {
     const result = get(route.path);
     assert.equal(result.reviewed, true, route.path + ': ' + JSON.stringify(result.gates));
@@ -241,6 +241,7 @@ test('Complaint pattern read has signed Intelligence ownership and no patient me
 });
 
 
-test('Maya webhook is an enabled service relay with durable owner acknowledgment',()=>{
- const row=method('/api/webhooks/maya','POST');assert.equal(row.family,'mayaWebhook');assert.equal(row.dispatch.symbol,'receiveMayaWebhook');assert.match(row.requiredRole,/Maya/);assert.match(row.authentication,/Ingress secret/);assert.equal(row.dispatch.frontDoor.targetModeAccepted,true);
+test('Xendit callback is a reviewed signed relay and Maya callback is retired',()=>{
+ const row=method('/api/webhooks/xendit','POST');assert.equal(row.family,'xenditWebhook');assert.equal(row.dispatch.symbol,'receiveXenditWebhook');assert.equal(row.dispatch.frontDoor.targetModeAccepted,true);
+ const retired=method('/api/webhooks/maya','POST');assert.equal(retired.family,'mayaRetired');assert.equal(retired.dispatch.frontDoor.targetModeAccepted,true);assert.match(JSON.stringify(retired.status),/410/);
 });
