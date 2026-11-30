@@ -107,3 +107,5 @@ See [doctor profiles, criterion ratings and directory pagination](doctor-profile
 
 See [EHR lifecycle integration](ehr-lifecycle-integration.md) for the new scoped routes, Core migration, worker delivery/recovery, signing/key configuration and paired rollout.
 \n\nSee [capstone dashboard and portal refinements](capstone-dashboard-experience.md) for interval-aware reporting, Dashboard tabs, code replacement, loading states, and verification limits.\n
+
+See [portal loading, complaints and session dialogs](portal-loading-modals.md) for the required patient complaint, retired doctor edits/brief approvals, and paired portal release.

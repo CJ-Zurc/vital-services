@@ -1,8 +1,4 @@
 import {reportingBucket} from "./reporting-buckets.js";
-import { accessRow,knownReviewIdentities } from '../appointment/appointment-access.js';
-import { restrictedBrief } from '../appointment/appointment-summary.js';
-import { appointmentPayloadCrypto } from '../appointment/access-crypto.js';
-import { reviewText } from '../appointment/review-sanitizer.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Pool,PoolClient } from 'pg';
@@ -50,21 +46,12 @@ export function createIntelligence(pool:Pool,environment:NodeJS.ProcessEnv=proce
         fail(404,'AI_ACTION_UNKNOWN');
       }
       if(action==='brief/read'||action==='brief/approve'){
-        const v=z.object({appointmentId:z.uuid(),expectedVersion:z.number().int().nonnegative().optional(),text:z.string().trim().min(1).max(2000).optional()}).strict().parse(raw);
-        requireScope(actor,'ai.brief',v.appointmentId);
+        const {appointmentId}=z.object({appointmentId:z.uuid()}).passthrough().parse(raw);
+        requireScope(actor,'ai.brief',appointmentId);
         if(actor.role!=='doctor')fail(403,'AI_BRIEF_DENIED');
-        return transaction(async db=>{
-          const a=(await db.query('SELECT a.version,a.status,a."paperworkLockedAt",a."doctorConfirmedAt",d."authId",pc."aiSubmissionId" FROM appointments a JOIN vital_doctors d ON d."userId"=a."doctorId" JOIN vital_users u ON u.id=d."userId" AND u."authId"=d."authId" AND u.role=\'doctor\' JOIN pre_consultations pc ON pc."appointmentId"=a.id WHERE a.id=$1 FOR UPDATE OF a',[v.appointmentId])).rows[0];
-          if(!a||a.authId!==actor.authId||!['pending','approved','confirmed'].includes(a.status)||a.paperworkLockedAt||a.doctorConfirmedAt)fail(403,'AI_BRIEF_DENIED');
-          const access=await accessRow(db,v.appointmentId);if(!access||access.revokedAt)fail(403,'AI_BRIEF_DENIED');
-          const s=(await db.query('SELECT * FROM appointment_intake_briefs WHERE "appointmentId"=$1 FOR UPDATE',[v.appointmentId])).rows[0];if(!s)fail(404,'AI_SUBMISSION_NOT_FOUND');
-          const content=appointmentPayloadCrypto(environment).decrypt(s.summary,'appointment-brief:'+v.appointmentId) as {brief:string;payload:ReturnType<typeof intakePayloadSchema.parse>;concepts:Concept[]};
-          if(action==='brief/read')return{version:a.version,intakeVersion:s.intakeVersion,brief:restrictedBrief(content.payload,content.concepts,await knownReviewIdentities(db,v.appointmentId)),approved:s.approvedHash===s.sourceHash,approvedText:s.approvedText?reviewText(s.approvedText).text:null};
-          if(v.expectedVersion!==a.version||!v.text||!['pending','approved','confirmed'].includes(a.status)||a.paperworkLockedAt||a.doctorConfirmedAt)fail(409,'AI_BRIEF_STALE');
-          if((await db.query("SELECT 1 FROM appointment_workflows WHERE \"appointmentId\"=$1 AND state='prepared'",[v.appointmentId])).rowCount)fail(409,'APPOINTMENT_PROCESSING');
-          await db.query('UPDATE appointment_intake_briefs SET "approvedText"=$2,"approvedBy"=$3,"approvedAt"=NOW(),"approvedHash"="sourceHash" WHERE "appointmentId"=$1',[v.appointmentId,v.text,actor.authId]);
-          return{status:'approved',intakeVersion:s.intakeVersion};
-        });
+        const a=(await pool.query('SELECT a.id FROM appointments a JOIN vital_doctors d ON d."userId"=a."doctorId" JOIN vital_users u ON u.id=d."userId" AND u."authId"=d."authId" AND u.role=\'doctor\' WHERE a.id=$1 AND d."authId"=$2',[appointmentId,actor.authId])).rows[0];
+        if(!a)fail(403,'AI_BRIEF_DENIED');
+        fail(410,'APPOINTMENT_INTAKE_BRIEF_RETIRED');
       }
       if(action==='intakes/lease'){
         requireScope(actor,'ai.intakes/lease',actor.authId);const lease=session(input.session);

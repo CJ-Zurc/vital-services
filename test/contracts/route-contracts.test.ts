@@ -47,7 +47,7 @@ function get(path: string) {
 function method(path: string, verb = 'GET') { return get(path).methods.find((row: any) => row.method === verb); }
 
 test('route contract review maps every current Web route and exported method without claiming runtime parity', () => {
-  assert.equal(current.length, 187, 'A changed route inventory requires explicit source review.');
+  assert.equal(current.length, 189, 'A changed route inventory requires explicit source review.');
   for (const route of current) {
     const result = get(route.path);
     assert.equal(result.reviewed, true, route.path + ': ' + JSON.stringify(result.gates));
@@ -190,7 +190,7 @@ test('AI and appointment-code routes retain explicit owners, roles and dispatch'
   assert.equal(intake.dispatch.symbol,'targetIntelligence');
   assert.equal(method('/api/doctor/ai/sandbox/analyze','POST').requiredRole,'doctor');
   assert.equal(method('/api/admin/analytics/clusters/label','POST').requiredRole,'admin');
-  assert.equal(method('/api/doctor/appointments/[appointmentId]/intake-brief','POST').dispatch.symbol,'forward');
+  assert.equal(method('/api/doctor/appointments/[appointmentId]/intake-brief','POST').dispatch.symbol,'retiredIntakeBrief');
   for(const [path,verb,role] of [
     ['/api/doctor/appointments/[appointmentId]/access/redeem','POST','doctor'],
     ['/api/patient/appointments/[appointmentId]/access/code','GET','patient'],
