@@ -204,6 +204,7 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
         sourceAppointment:restricted?null:related.find(r=>r.id===row.sourceAppointmentId)?relation(related.find(r=>r.id===row.sourceAppointmentId)!):null,
         rescheduleProposals:restricted?[]:related.filter(r=>r.sourceAppointmentId===row.id).map(relation),followUpAppointments:restricted?[]:related.filter(r=>r.followUpOfAppointmentId===row.id).map(r=>({id:r.id,status:r.status})),
         payment:financial?{status:financial.status,amount:financial.amount,checkoutUrl:restricted?null:financial.checkoutUrl,paidAt:financial.paidAt,refundEligible:financial.refundEligible}:null,
+        meetingAvailability:row.consultationType==='in_person'?'not_required':video?.meetingAvailability??'not_created',
         consultation:row.sessionStartedAt||row.sessionEndedAt||video?{meetingProvider:video?.meetingProvider??null,meetingUrl:video?.meetingUrl??null,normalizedMeetingUrl:video?.normalizedMeetingUrl??null,
           meetingValidationStatus:video?.meetingValidationStatus??null,sessionStartedAt:row.sessionStartedAt??null,sessionEndedAt:row.sessionEndedAt??null}:null});
     }

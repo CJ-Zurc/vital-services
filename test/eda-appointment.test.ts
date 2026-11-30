@@ -25,7 +25,7 @@ function fixture(){
     completionDeadlineAt:null,paperworkLockedAt:null,completedAt:null,proposalRole:null};
   let state={bookingSnapshots:new Map<string,unknown>(),row,proposals:new Map<string,AppointmentRow>(),commands:new Map<string,Record<string,unknown>>(),events:[] as Record<string,unknown>[],workflows:new Map<string,Record<string,unknown>>(),logs:[] as unknown[][]};
   const slot={id:scheduleSlotId,doctorId,slotDate:new Date("2099-01-02T00:00:00Z"),startTime:"23:45",endTime:"01:00",consultationType:"both",isPublished:true};
-  let blocked=false,occupied=false,quoted=false; const billingInserts: Array<{sql:string;args:unknown[]}> = [];
+  let blocked=false,occupied=false,quoted=false; let complaint:string|null="Headache"; const billingInserts: Array<{sql:string;args:unknown[]}> = [];
   let previous=structuredClone(state);let revoked=false,failOutbox=false,hasProposal=false;
   const pendingConflicts:string[]=[];
   const calls:string[]=[];const effects:string[]=[];
@@ -33,6 +33,9 @@ function fixture(){
     calls.push(sql);
     const privacy=accessFixtureSql(sql,args,state.row);if(privacy)return privacy;
     if(sql==='SELECT pg_notify($1,$2)::text') { assert.equal(args[0],'vital_appointment_events'); const hint=JSON.parse(String(args[1])); assert.deepEqual(Object.keys(hint).sort(),['appointmentId','kind']); assert.equal(hint.kind,'eligibility'); return{rows:[],rowCount:1}; }
+    if(sql.startsWith('SELECT "chiefComplaint" FROM pre_consultations'))return{rows:[{chiefComplaint:complaint}],rowCount:1};
+    if(sql.startsWith('SELECT "approvedText","approvedHash","sourceHash"'))return{rows:[{approvedText:'Historical patient-reported intake',approvedHash:'same',sourceHash:'same'}],rowCount:1};
+    if(sql.startsWith('SELECT id,"appointmentId","targetAppointmentId",kind,'))return{rows:state.workflows.has(String(args[0]))?[state.workflows.get(String(args[0]))]:[],rowCount:1};
     if(sql.startsWith('SELECT * FROM appointment_booking_acknowledgments')){
       const snapshot=state.bookingSnapshots.get(String(args[0]));
       return{rows:snapshot?[{snapshot,reference:'BOOK-TEST',issuedAt:new Date(now),supersededBy:null}]:[],rowCount:snapshot?1:0};
@@ -103,7 +106,7 @@ function fixture(){
     prepareWorkflow:async(workflowId:string,selection:VideoSelection)=>{const receipt={workflowId,sourceAppointmentId:id,targetAppointmentId:id,expectedSourceVersion:0,expectedTargetVersion:0,billingLineageId:state.row.billingLineageId,associationVersion:1,selectionHash:selectionHash(selection),resourceId:randomUUID(),resourceVersion:0,freezeToken:randomUUID()};receipts.set(workflowId,receipt);return receipt;},
     finalizeWorkflow:async(workflowId:string)=>{state.workflows.get(workflowId)!.videoProcessingState='finalized';return receipts.get(workflowId)!;}},
     financial:{verifyPaid:async()=>{}}};
-  return{now,id,patientId,patientAuthId,scheduleSlotId,slot,block:()=>{blocked=true;},occupy:()=>{occupied=true;},quote:()=>{quoted=true;},billingInserts,pool,tx,calls,effects,actor,meta,owners,state:()=>state,revoke:()=>{revoked=true;},fail:()=>{failOutbox=true;},proposal:()=>{hasProposal=true;},
+  return{blankComplaint:()=>{complaint=null;},now,id,patientId,patientAuthId,scheduleSlotId,slot,block:()=>{blocked=true;},occupy:()=>{occupied=true;},quote:()=>{quoted=true;},billingInserts,pool,tx,calls,effects,actor,meta,owners,state:()=>state,revoke:()=>{revoked=true;},fail:()=>{failOutbox=true;},proposal:()=>{hasProposal=true;},
     conflict:()=>{const id=randomUUID();pendingConflicts.push(id);return id;},
     module:(enabled=false)=>createAppointmentModule(pool,enabled?owners:{},()=>now)};
 }
@@ -326,7 +329,7 @@ for(const scenario of ['unpublished','other doctor','incompatible','past','occup
 });
 
 function bookingFixture(f:ReturnType<typeof fixture>) {return {
- scheduleSlotId:f.scheduleSlotId,doctorId:f.slot.doctorId,consultationType:'virtual',ehrPatientId:f.patientId,consentVersion:'appointment-sharing-v1',consentAccepted:true,chiefComplaint:null,
+ scheduleSlotId:f.scheduleSlotId,doctorId:f.slot.doctorId,consultationType:'virtual',ehrPatientId:f.patientId,consentVersion:'appointment-sharing-v1',consentAccepted:true,chiefComplaint:"Headache",
  emergencyContact:{fullName:'Test Contact',relationship:'Sibling',phoneNumber:'09123456789'},
  opqrst:{version:1,symptomStartedAt:null,symptomStartedApprox:'Fictional test',onsetType:'UNKNOWN',aggravatingFactors:'',relievingFactors:'',symptomQuality:['Aching'],symptomQualityOther:null,symptomLocation:{kind:'GENERALIZED',partId:null,label:'Whole body / Generalized'},radiates:'NO',radiationLocation:null,severity:1,timingPattern:'UNKNOWN',episodeDurationValue:null,episodeDurationUnit:null,progression:'UNKNOWN',associatedSymptoms:'',additionalNotes:''}
 };}
@@ -487,4 +490,36 @@ test('patient may acknowledge a virtual visit before the doctor records a final 
   const ehrLifecycle={ready:async()=>{throw Error('Patient-first acknowledgment must not require a final diagnosis');}} as unknown as import('../src/eda/modules/appointment/ehr-lifecycle.js').EhrLifecycle;
   const result=await createAppointmentModule(f.pool,{...f.owners,ehrLifecycle},()=>f.now).complete(f.actor('complete','patient'),f.id,f.meta(),{expectedVersion:0});
   assert.equal(result.status,'confirmed');assert.ok(f.state().row.patientConfirmedAt);assert.equal(f.state().row.doctorConfirmedAt,null);
+});
+
+
+test('new patient bookings require a complaint in both modes before any database or integration calls',async()=>{
+ for(const consultationType of ['virtual','in_person'])for(const chiefComplaint of [null,undefined,'','   ','x'.repeat(2001)]){
+  const f=fixture();await assert.rejects(f.module().book(f.actor('book','patient',f.patientAuthId),f.meta(),{...bookingFixture(f),consultationType,chiefComplaint}));
+  assert.equal(f.calls.length,0);assert.equal(f.effects.length,0);
+ }
+});
+
+
+test('blank legacy pending requests cannot prepare virtual EHR or confirm F2F bookings',async()=>{
+ for(const mode of ['virtual','in_person']){
+  const f=fixture();f.blankComplaint();f.state().row.consultationType=mode;
+  const operation=mode==='virtual'
+   ? f.module(true).prepareWorkflow(f.actor('workflow.prepare'),f.meta(),{workflowId:randomUUID(),appointmentId:f.id,expectedVersion:0,kind:'approve',meetingProvider:'gmeet',meetingUrl:'https://meet.google.com/abc-defg-hij'})
+   : f.module(true).approveInPerson(f.actor('approve'),f.id,f.meta(),{expectedVersion:0});
+  await assert.rejects(operation,{code:'APPOINTMENT_CHIEF_COMPLAINT_REQUIRED'});
+  assert.equal(f.state().row.status,'pending');assert.equal(f.state().row.version,0);assert.equal(f.effects.length,0);
+  assert.equal(f.state().workflows.size,0);
+ }
+});
+
+
+test('already-started legacy EHR operations retain approved-handoff receipt recovery',async()=>{
+ const f=fixture(),workflowId=randomUUID(),caseId=randomUUID();let recoveries=0;
+ const module=createAppointmentModule(f.pool,{...f.owners,ehrRecovery:async()=>{recoveries++;return{caseId,patientId:f.patientId,doctorAuthId:f.state().row.doctorAuthId,externalSystemRef:'vital:appointment:'+f.id};}},()=>f.now);
+ const prepared=await module.prepareWorkflow(f.actor('workflow.prepare'),f.meta(),{workflowId,appointmentId:f.id,expectedVersion:0,kind:'approve',meetingUrl:'https://meet.google.com/abc-defg-hij'});
+ await module.startExternal(f.actor('workflow.external-start','doctor',workflowId),workflowId,f.meta(),{inputHash:prepared.inputHash});
+ f.blankComplaint();
+ const recovered=await module.workflow(f.actor('workflow.read','doctor',workflowId),workflowId);
+ assert.equal(recovered.receipt.ehrCaseId,caseId);assert.equal(recoveries,1);assert.equal(f.state().row.status,'pending');
 });

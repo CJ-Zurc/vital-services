@@ -67,3 +67,17 @@ test('AI dashboard hides cluster members, subthreshold cohort counts and unrevie
   const pool={query:async(sql:string)=>({rows:sql.includes('FROM ai_submissions')?Array.from({length:5},()=>({date:'2026-10-25',status:'completed',features:{symptoms:[{id:'1',name:'Example'}]}})):sql.includes('FROM ai_cluster_versions')?[{id:'v1',createdAt:new Date('2026-10-25T00:00:00Z'),payload:{featureVersion:'v1',cohorts:[{cohort:'pediatric',status:'completed',count:4,noise:1}],clusters:[{id:'c1',count:4,suggestedLabel:'Unreviewed',members:['private-id']}]}}]:[]})} as unknown as Pool;
   const result=await dashboard(pool,{from:'2026-10-25',to:'2026-10-25'});assert.doesNotMatch(JSON.stringify(result),/private-id|Unreviewed|members/);assert.equal(result.clusters,null);const report=await patterns(pool);assert.equal(report.snapshot!.cohorts[0].count,null);assert.doesNotMatch(JSON.stringify(report),/private-id|Unreviewed|members/);assert.equal(result.symptoms[0]!.percentage,1);
 });
+
+
+test('retired intake-brief endpoints require assigned doctor authority and never write',async()=>{
+ const appointmentId=randomUUID(),authId=randomUUID(),calls:string[]=[];
+ const pool={query:async(sql:string,args:unknown[])=>{calls.push(sql);return{rows:args[1]===authId?[{id:appointmentId}]:[]};}} as unknown as Pool;
+ const module=createIntelligence(pool,keys);
+ const actor:Actor={authId,role:'doctor',resource:appointmentId,scopes:['ai.brief'],serviceId:'vital-web',isSuperAdmin:false,correlationId:randomUUID()};
+ for(const action of ['brief/read','brief/approve']){
+  await assert.rejects(module.execute(actor,action,{appointmentId,text:'Old brief',expectedVersion:0}),{status:410,code:'APPOINTMENT_INTAKE_BRIEF_RETIRED'});
+  await assert.rejects(module.execute({...actor,authId:randomUUID()},action,{appointmentId}),{status:403});
+  await assert.rejects(module.execute({...actor,role:'patient'},action,{appointmentId}),{status:403});
+ }
+ assert.equal(calls.some(sql=>/^(INSERT|UPDATE|DELETE)/.test(sql)),false);
+});

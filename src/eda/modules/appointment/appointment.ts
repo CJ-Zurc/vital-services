@@ -18,7 +18,7 @@ import { appendSqlOutbox } from "../../infrastructure/outbox.js";
 import { acknowledgementInput, appointmentExpired, rescheduleAllowed, appointmentFactData, dateBlockInput, reasonInput,
   requireOwner, scheduleInput, slotInterval, versionSchema, effectiveCompletionDeadline, type AppointmentRow, type AppointmentCommand,
   type AppointmentOwners } from "./appointment-contracts.js";
-import { complaintSchema, emergencyContactSchema, intakeSchema } from "./appointment-intake.js";
+import { bookingComplaintSchema, emergencyContactSchema, intakeSchema } from "./appointment-intake.js";
 import { saveBookingContact } from "../profile/profile-booking.js";
 import { upgradeScheduleAvailability } from '../profile/profile-schedule.js';
 import { videoSelection,selectionHash,type VideoSelection } from '../video/contracts.js';
@@ -44,7 +44,7 @@ const selectAppointment = `SELECT a.*, p."authId" AS "patientAuthId", d."authId"
   JOIN vital_doctors d ON d."userId"=a."doctorId" LEFT JOIN schedules s ON s.id=a."scheduleSlotId"
   LEFT JOIN appointment_disputes ad ON ad."appointmentId"=a.id`;
 const bookingInput = z.object({ doctorId: z.uuid().optional(), scheduleSlotId: z.uuid(), consultationType: z.enum(["virtual","in_person"]),
-  consentVersion:z.literal('appointment-sharing-v1'),consentAccepted: z.literal(true), chiefComplaint: complaintSchema, opqrst: intakeSchema, emergencyContact: emergencyContactSchema,
+  consentVersion:z.literal('appointment-sharing-v1'),consentAccepted: z.literal(true), chiefComplaint: bookingComplaintSchema, opqrst: intakeSchema, emergencyContact: emergencyContactSchema,
   intakeSessionBinding:z.string().regex(/^[a-f0-9]{64}$/).optional(),ehrPatientId: z.uuid(), intakeReference:intakeReferenceSchema.optional(), reviewIdentityValues:z.array(z.string().max(400)).max(25).optional(), reviewSex:z.string().max(40).nullable().optional(), aiAgeYears:z.number().int().min(0).max(150).nullable().optional() }).strict();
 const proposalInput = z.object({ expectedVersion: versionSchema, reason: z.string().trim().min(1).max(2000),
   slotDate: scheduleInput.shape.slotDate, startTime: scheduleInput.shape.startTime, endTime: scheduleInput.shape.endTime }).strict();
@@ -59,7 +59,7 @@ function rejectGeneratedSelection(body:unknown){
   return body;
 }
 const preparedInput = z.object({ workflowId: z.uuid(), appointmentId: z.uuid(), expectedVersion: versionSchema,
-  instructions:z.string().trim().max(4000).optional(),handoffText:z.string().trim().min(1).max(2000).optional(),kind: z.enum(["approve","follow-up"]),consultationType:z.enum(["virtual","in_person"]).optional(),confirmConflicts:z.boolean().optional(),
+  instructions:z.string().trim().max(4000).optional(),kind: z.enum(["approve","follow-up"]),consultationType:z.enum(["virtual","in_person"]).optional(),confirmConflicts:z.boolean().optional(),
   ...videoSelection.shape,
   slotDate:scheduleInput.shape.slotDate.optional(),startTime:scheduleInput.shape.startTime.optional(),endTime:scheduleInput.shape.endTime.optional() }).strict();
 const commitInput = z.object({ inputHash: z.string().regex(/^[a-f0-9]{64}$/), receipt: z.object({
@@ -322,6 +322,8 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
         const row=await lockAppointment(tx,id);appointmentOwn(actor,row);expected(row,input.expectedVersion);
         await noTransition(tx,row);
         if(row.consultationType!=="in_person"||row.status!=="pending"||row.sourceAppointmentId||appointmentExpired(row,clock()))fail(409,"APPOINTMENT_APPROVAL_INVALID");
+        const intake=(await tx.query('SELECT "chiefComplaint" FROM pre_consultations WHERE "appointmentId"=$1',[id])).rows[0];
+        if(!intake?.chiefComplaint?.trim())fail(409,'APPOINTMENT_CHIEF_COMPLAINT_REQUIRED');
         await assertCalendarAvailable(tx,row.doctorId,row.scheduledAt,row.slotEndsAt??row.proposedEndAt??row.scheduledAt,[id]);
         if(!input.confirmConflicts){
           const conflicts=(await tx.query<{id:string}>(`SELECT a.id FROM appointments a LEFT JOIN schedules s ON s.id=a."scheduleSlotId"
@@ -434,10 +436,7 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
         const intake=(await tx.query('SELECT "chiefComplaint",opqrst FROM pre_consultations WHERE "appointmentId"=$1',[row.id])).rows[0];
         await tx.query('INSERT INTO pre_consultations (id,"appointmentId","chiefComplaint",opqrst,"isSubmitted","submittedAt") VALUES($1,$2,$3,$4::jsonb,true,NOW())',[randomUUID(),childId,intake?.chiefComplaint??null,JSON.stringify(intake?.opqrst??null)]);
         await saveOperationalBrief(tx,childId,intake?.chiefComplaint??null,intake?.opqrst??null);
-        if(!intake?.chiefComplaint){
-          if(!input.handoffText)fail(409,'FOLLOW_UP_BRIEF_REQUIRED');
-          await tx.query('UPDATE appointment_intake_briefs SET "approvedText"=$2,"approvedHash"="sourceHash","approvedBy"=$3,"approvedAt"=NOW() WHERE "appointmentId"=$1',[childId,input.handoffText,actor.authId]);
-        }
+        if(!intake?.chiefComplaint?.trim())fail(409,'APPOINTMENT_CHIEF_COMPLAINT_REQUIRED');
         if(process.env.VITAL_AI_ENABLED==='true'&&process.env.VITAL_AI_ANALYTICS_ENABLED==='true'&&intake?.opqrst){
           const source=(await tx.query('SELECT s."ageYears",s."patientAuthId" FROM pre_consultations p JOIN ai_submissions s ON s.id=p."aiSubmissionId" WHERE p."appointmentId"=$1',[row.id])).rows[0];
           const patientAuthId=(await tx.query('SELECT "authId" FROM vital_patients WHERE "userId"=$1',[row.patientId])).rows[0]?.authId;
@@ -461,6 +460,8 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
           if(conflicts.length)throw new AppointmentPendingConflictsError(conflicts.map(value=>value.id));
         }
       }
+      const submitted=(await tx.query('SELECT "chiefComplaint" FROM pre_consultations WHERE "appointmentId"=$1',[target.id])).rows[0];
+      if(!submitted?.chiefComplaint?.trim())fail(409,'APPOINTMENT_CHIEF_COMPLAINT_REQUIRED');
       const inputHash=requestHash("APPOINTMENT-WORKFLOW",input.kind,{id:row.id,targetId:target.id,version:row.version,scheduledAt:target.scheduledAt.toISOString(),videoSelectionHash:selectedHash});
       await tx.query(`INSERT INTO appointment_workflows (id,"appointmentId","actorAuthId",kind,"inputHash","expectedVersion","prepareOperationId","expiresAt","createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW(),NOW())`,[input.workflowId,row.id,actor.authId,input.kind,inputHash,row.version,meta.operationId,new Date(clock()+300000)]);
       await tx.query('UPDATE appointment_workflows SET "targetAppointmentId"=$2,"ehrFollowUpInstructions"=$3::jsonb WHERE id=$1::uuid',[input.workflowId,target.id,input.instructions?JSON.stringify(appointmentPayloadCrypto().encrypt(input.instructions,'ehr-follow-up:'+input.workflowId)):null]);
@@ -480,7 +481,8 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
         await requireOwner(owners.video,"video").validate(target);
         const patient=(await pool.query('SELECT "ehrPatientId" FROM vital_patients WHERE "userId"=$1',[target.patientId])).rows[0];
         const intake=(await pool.query('SELECT "chiefComplaint" FROM pre_consultations WHERE "appointmentId"=$1 AND "isSubmitted"=true',[target.id])).rows[0];
-        const handoff=intake?.chiefComplaint||(await approvedHandoff(pool,target.id));
+        // Only recover an already-started legacy operation with its original handoff.
+        const handoff=intake?.chiefComplaint?.trim() || (row.externalStartedAt ? await approvedHandoff(pool,target.id) : null);
         if(!patient?.ehrPatientId||!handoff)fail(409,"APPOINTMENT_CHIEF_COMPLAINT_REQUIRED");
         if(row.externalStartedAt){
           const recovered=await requireOwner(owners.ehrRecovery,"ehr_recovery")(target.id);

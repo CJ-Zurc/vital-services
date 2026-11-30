@@ -106,6 +106,7 @@ export function createAppointmentCompletionOwner(pool: Pool, _reads: Pick<Appoin
           statusLogs: row.statusLogs.map(l => ({ ...l, changedAt: new Date(l.changedAt) })), sourceAppointment: row.sourceAppointment ? relation(row.sourceAppointment) : null,
           rescheduleProposals: row.rescheduleProposals.map(relation), followUpAppointments: row.followUpAppointments,
           payment: payment ? { status: payment.status, amount: payment.amount, checkoutUrl: payment.checkoutUrl, paidAt: payment.paidAt, refundEligible: payment.refundEligible } : null,
+          meetingAvailability:row.consultationType==='in_person'?'not_required':video?.meetingAvailability??'not_created',
           consultation: row.sessionStartedAt || row.sessionEndedAt || video ? { meetingProvider: video?.meetingProvider ?? null, meetingUrl: video?.meetingUrl ?? null,
             normalizedMeetingUrl: video?.normalizedMeetingUrl ?? null, meetingValidationStatus: video?.meetingValidationStatus ?? null,
             sessionStartedAt: row.sessionStartedAt, sessionEndedAt: row.sessionEndedAt } : null });

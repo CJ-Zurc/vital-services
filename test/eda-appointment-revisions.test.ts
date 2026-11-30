@@ -8,13 +8,15 @@ import type { Actor } from '../src/eda/contracts/actor.js';
 import { selectedBlockDates, previewDateBlocks, saveDateBlocks } from '../src/eda/modules/appointment/appointment-date-blocks.js';
 import { complaintEditable, updateComplaint, complaintHistory } from '../src/eda/modules/appointment/appointment-clinical.js';
 import { rescheduleAllowed, type AppointmentRow } from '../src/eda/modules/appointment/appointment-contracts.js';
-import { complaintSchema } from '../src/eda/modules/appointment/appointment-intake.js';
+import { complaintSchema, bookingComplaintSchema } from '../src/eda/modules/appointment/appointment-intake.js';
 
 const now=Date.parse('2026-10-21T00:00:00Z');
-test('S6 booking complaints remain optional and bounded',()=>{
+test('Intake drafts and historical complaints may remain blank; final booking complaints are required',()=>{
   for(const value of [undefined,null,'','   '])assert.equal(complaintSchema.parse(value),null);
   assert.equal(complaintSchema.parse(' headache '),'headache');
   assert.throws(()=>complaintSchema.parse('x'.repeat(2001)));
+  for(const value of [undefined,null,'','   ','x'.repeat(2001)])assert.throws(()=>bookingComplaintSchema.parse(value));
+  assert.equal(bookingComplaintSchema.parse(' Masakit ang ulo '),'Masakit ang ulo');
 });
 test('S6 date selection includes endpoints deduplicates custom dates and bounds calendar days',()=>{
   assert.deepEqual(selectedBlockDates({mode:'range',startDate:'2026-10-31',endDate:'2026-11-02'},now),['2026-10-31','2026-11-01','2026-11-02']);
@@ -57,29 +59,19 @@ function clinicalFixture(){
   }} as unknown as PoolClient;
   return{tx,row,actor,history,events,calls,id,processing:()=>{processing=true;}};
 }
-test('S6 complaint corrections preserve original text history version and private audit references',async()=>{
-  const f=clinicalFixture(),meta={operationId:randomUUID(),requestHash:'a'.repeat(64)},input={expectedVersion:0,chiefComplaint:'Private correction'};
-  const first=await updateComplaint(f.tx,f.actor,f.id,meta,input,now);
-  assert.deepEqual(first,{appointmentId:f.id,version:1});
-  assert.equal(f.history.length,1);assert.equal(f.history[0].previousText,null);assert.equal(f.history[0].currentText,input.chiefComplaint);
-  assert.deepEqual(await updateComplaint(f.tx,f.actor,f.id,meta,input,now),first);assert.equal(f.history.length,1);
-  assert.doesNotMatch(JSON.stringify(f.events),/Private correction/);
-  assert.equal(f.calls.some(call=>/UPDATE.*opqrst|ehr_/i.test(call.sql)),false);
+test('retired complaint corrections deny assigned doctors without changing text, versions, history or jobs',async()=>{
+  const f=clinicalFixture(),meta={operationId:randomUUID(),requestHash:'a'.repeat(64)},input={expectedVersion:0,chiefComplaint:'Altered text'};
+  for(const status of ['pending','approved','confirmed','completed','cancelled']){
+    f.row.status=status;
+    assert.equal(complaintEditable(f.row,now),false);
+    assert.equal((await complaintHistory(f.tx,f.actor,f.id,{},now)).canEdit,false);
+    await assert.rejects(updateComplaint(f.tx,f.actor,f.id,meta,input,now),{code:'APPOINTMENT_COMPLAINT_EDITING_RETIRED',status:410});
+  }
+  await assert.rejects(updateComplaint(f.tx,{...f.actor,authId:randomUUID()},f.id,meta,input,now),{code:'APPOINTMENT_OWNER_DENIED'});
   const patient={...f.actor,authId:f.row.patientAuthId,role:'patient' as const};
-  assert.equal((await complaintHistory(f.tx,patient,f.id,{},now)).canEdit,false);
   await assert.rejects(updateComplaint(f.tx,patient,f.id,meta,input,now),{code:'APPOINTMENT_DOCTOR_REQUIRED'});
-});
-test('S6 complaint corrections deny another doctor stale versions workflows and paperwork locks',async()=>{
-  const meta=()=>({operationId:randomUUID(),requestHash:'a'.repeat(64)}),input={expectedVersion:0,chiefComplaint:'Correction'};
-  const f=clinicalFixture();await assert.rejects(updateComplaint(f.tx,{...f.actor,authId:randomUUID()},f.id,meta(),input,now),{code:'APPOINTMENT_OWNER_DENIED'});
-  await assert.rejects(updateComplaint(f.tx,f.actor,f.id,meta(),{...input,expectedVersion:1},now),{code:'COMPLAINT_EDIT_CLOSED'});
-  f.processing();await assert.rejects(updateComplaint(f.tx,f.actor,f.id,meta(),input,now),{code:'APPOINTMENT_PROCESSING'});
-  assert.equal(complaintEditable({...f.row,consultationType:'in_person'},now),false);
-  for(const status of ['pending','approved','completed','cancelled','rescheduled'])assert.equal(complaintEditable({...f.row,status},now),false);
-  assert.equal(complaintEditable({...f.row,paperworkLockedAt:new Date(now)},now),false);
-  assert.equal(complaintEditable({...f.row,status:'pending',sourceAppointmentId:randomUUID()},now),false);
-  assert.equal(complaintEditable(f.row,f.row.proposedEndAt!.getTime()+2*86400000),false);
-  assert.equal(f.history.length,0);
+  assert.equal(f.row.version,0);assert.equal(f.history.length,0);assert.equal(f.events.length,0);
+  assert.equal(f.calls.some(c=>/^(INSERT|UPDATE|DELETE)/.test(c.sql)),false);
 });
 
 test('S6 calendar batch rejects stale previews or reservations before writes and replays one atomic save',async()=>{
@@ -120,5 +112,5 @@ test('assigned doctor reads submitted complaint before code redemption with name
  const result=await complaintHistory(db,f.actor,f.id,{},now);
  assert.equal(result.chiefComplaint,'[Patient]: Masakit ang tiyan ko.');assert.equal(result.canEdit,false);
  await assert.rejects(complaintHistory(db,{...f.actor,authId:randomUUID()},f.id,{},now),{code:'APPOINTMENT_OWNER_DENIED'});
- await assert.rejects(updateComplaint(db,f.actor,f.id,{operationId:randomUUID(),requestHash:'a'.repeat(64)},{expectedVersion:0,chiefComplaint:'Correction'},now),{code:'APPOINTMENT_CODE_REQUIRED'});
+ await assert.rejects(updateComplaint(db,f.actor,f.id,{operationId:randomUUID(),requestHash:'a'.repeat(64)},{expectedVersion:0,chiefComplaint:'Correction'},now),{code:'APPOINTMENT_COMPLAINT_EDITING_RETIRED'});
 });

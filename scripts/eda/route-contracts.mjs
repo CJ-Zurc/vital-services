@@ -25,7 +25,7 @@ const reviewedHashes = Object.freeze({
   'app/api/doctor/appointments/[appointmentId]/ehr/status/route.ts': 'e359968bda4348f05038d5236345d2370cec6f732537389150b168d476567b00',
   'app/api/doctor/appointments/[appointmentId]/ehr/retry/route.ts': '45e5d443d9eddd41625ab6084d28ca02c451f2ff30dc039b7e9efd4850d532f9',
   'app/api/patient/appointments/[appointmentId]/ehr/status/route.ts': 'e359968bda4348f05038d5236345d2370cec6f732537389150b168d476567b00',
-  'lib/eda/doctor-directory-query.ts': '0c2f63a398048517fd2b34df015c6e257cb97479d8a3944eb5d45581de325540',
+  'lib/eda/doctor-directory-query.ts': '3f76081d76b0d5a96a6a6e953565a146fa6410ee29733abc7e938680361f4f97',
   'lib/rating-criteria.ts': 'f70fe4f727c8c442639ea451eb2cd930e5dc22e7064b5724c37c8f2d924919d1',
   'lib/eda/admin-doctors-bff.ts': '09b1ae0e44153fa728b5e42df717a6eae8f63616539c19a03e4e237e5e95808e',
   'tests/doctor-profile-ratings-pagination.test.ts': 'e5a1dfc24ba7b5a99e8c84c143a8a2a2a8605925d2a35c6741b247efba3b0ad5',
@@ -55,7 +55,7 @@ const reviewedHashes = Object.freeze({
   'app/api/admin/audit-logs/route.ts': '60c155976ad3e852c31dddadea4a2ea76f5060c1839076f1e2277bf442cef74e',
   'lib/eda/intelligence-bff.ts': '8e6bf8d2f744eec0d3dd9b800efa9b65e84b3e6a5c790b72d142bc6a59ef2037',
   'lib/eda/intelligence-paths.ts': 'd4c2fb2fe0176d841e24b25be57fc25ae6e9169684e184201dd7a7f3e76334fb',
-  'tests/intelligence-paths.test.ts': '9454af79d389f33c3edd0c796cb732dffc34a983334a8915fd5d4e090fb8676c',
+  'tests/intelligence-paths.test.ts': 'ef9802b3d1408623832841b706e1e8a4ed0e9693682827e5a99a6aaef1fb6a4e',
   'tests/intelligence-departments.test.ts': 'ff4912c60f6ef9fc1169be3183dffefd643d1bc3b0e956040cb0fcff1000b462',
   'app/api/admin/ai/sandbox/analyze/route.ts': '693fc030699cace12bc77db386e8776bdc48c8e7fa87d0cd8db536578fb36abf',
   'app/api/admin/ai/sandbox/catalog/route.ts': '8feaf7039304c5b768c16a6ff544cd8ecf7a76b03a0f0dbc9e0445f76be5cac8',
@@ -72,7 +72,7 @@ const reviewedHashes = Object.freeze({
   'app/api/doctor/ai/sandbox/status/route.ts': '829bcacc9ef0fb44b3d0f28ae7937f137161fa0f2184e271a3a4861074df6cce',
   'app/api/doctor/appointments/[appointmentId]/access/redeem/route.ts': '54371286d34638e5fef8702061b0b1227c51b6acb23896cbc5a1c05312e22434',
   'app/api/doctor/appointments/[appointmentId]/access/route.ts': 'c489d39ec35cad32f87379246ae9252919796a9a1462f19b134e743f2b1cb98f',
-  'app/api/doctor/appointments/[appointmentId]/intake-brief/route.ts': 'ab6512ed1c3855374091d30237b9bc161ae77a94c3b263c73dccb3e66a2a04d8',
+  'app/api/doctor/appointments/[appointmentId]/intake-brief/route.ts': '8ca6f0ff1c41f9eb6d3b1c56e7595e89bd560f364886b49f83c360ea7ce782e4',
   'app/api/patient/appointments/[appointmentId]/access/code/route.ts': 'c489d39ec35cad32f87379246ae9252919796a9a1462f19b134e743f2b1cb98f',
   'app/api/patient/appointments/[appointmentId]/access/reissue/route.ts': '54371286d34638e5fef8702061b0b1227c51b6acb23896cbc5a1c05312e22434',
   'app/api/patient/appointments/[appointmentId]/access/route.ts': 'c489d39ec35cad32f87379246ae9252919796a9a1462f19b134e743f2b1cb98f',
@@ -86,11 +86,11 @@ const reviewedHashes = Object.freeze({
   'app/api/patient/intakes/status/route.ts': '001137ff9ebd109e82dab56d0daab8bec65a56d0f525c47eb02a12b6995f105b',
   'app/api/doctor/date-blocks/batch/route.ts': 'ab10c50e04e09a6e7b06a4d9b0eb1e9cd28aca592a940bd0462a0c1f9899746b',
   'app/api/doctor/date-blocks/preview/route.ts': 'ab10c50e04e09a6e7b06a4d9b0eb1e9cd28aca592a940bd0462a0c1f9899746b',
-  'tests/eda-appointment-revisions.test.ts': 'f0914a10ac1b097e417730cd615333adc41417960cdef785b6dfc4fe4f61c3b2',
+  'tests/eda-appointment-revisions.test.ts': 'ed1d5aa3a63c254a5e3e385d040422faea2c4b2a221b2f1ba3a3863fb20bda1b',
   'lib/eda/notification-inbox.ts': 'eeb168b2ef6228b97257fcd9da8544065baf5407e5fe9e2a8d4dae7b55067f80',
   'lib/eda/notification-inbox-bff.ts': '4da9b10b897e8c7bf1e9f02c0d5d5b665275c24748dfe985118dd581af52189c',
   'lib/eda/appointment-revisions-paths.ts': '53eea2f02e95178b6d1304e175e5b31761d12401e5cc13573e40cb786134e59c',
-  'lib/eda/appointment-revisions-bff.ts': 'f712ee238b5550fe4a741942fbd0a7ad4599096a3847072310dc2727fa416ca3',
+  'lib/eda/appointment-revisions-bff.ts': 'fe06c5d27d1da9e39b03355957b2833f746400a18c7313fc3ff69222b1d62343',
   'app/api/notifications/route.ts': '2cfa24b7cc20971922d304a3c08e1940a9cdb5e7a997ff557c8d408fdf3a1a16',
   'app/api/notifications/[notificationId]/read/route.ts': 'd9118796de4983b47778a22e6fd2717b42ce6770c33dcb467b00c918de825561',
   'app/api/doctor/appointments/[appointmentId]/chief-complaint/route.ts': 'ac475cbe2a7749795dd331fd0bffb9ebe4fbae2294a411d6c68e12cf3a6e09a7',
@@ -117,7 +117,7 @@ const reviewedHashes = Object.freeze({
   'app/api/admin/concerns/route.ts': '668f696b3acc07f886fb4a529d1320f126cfaec07bc68b9a8feb1ab29bd8f2b8',
   'app/api/admin/consent/route.ts': '2b794449aecdd21865684e890b9add1e5b196c46a31f81b5ac842aabb2fb33e2',
   'app/api/admin/dashboard/route.ts': '2b794449aecdd21865684e890b9add1e5b196c46a31f81b5ac842aabb2fb33e2',
-  'app/api/admin/doctors/[authId]/credentials/route.ts': '6ae2422aac5148668ef3db62c05e6f14903aea6523e9d6b956289f4288fb8b69',
+  'app/api/admin/doctors/[authId]/credentials/route.ts': 'ed6438d29984873883ca3f7b006ce5bca68b3a421cc39df94629f940f2953a21',
   'app/api/admin/doctors/route.ts': '538eaa8ac7fb6d4d53ed653bfc06844d6131794247d32845c8bbddcd6c9a93d3',
   'app/api/admin/membership/route.ts': 'fd135765f187852cfb04b81661e69b6b49fd14b433a9d7209779593d5fd63a1b',
   'app/api/admin/messaging/conversations/[conversationId]/hold/route.ts': 'd7733f9989bff43c1188db02c8c83592be328520a051378c2dc8798c0b40a976',
@@ -234,8 +234,8 @@ const reviewedHashes = Object.freeze({
   'lib/auth-errors.ts': 'a81541a86b92d8d06daa8db996e0f914dbb9c4124accc2699189b28ab5519e92',
   'lib/auth-profile-format.ts': '7b747465ce29a41dabd9cfb06927e90a1eeca55c66d8f9fe1ec28510d0a6f27d',
   'lib/auth-profiles.ts': 'c603a8fa0a0483dc570a1be36bdb905cf51a65bc69fad1f834a8c278231c7206',
-  'lib/auth.ts': '993a96f81d94673a3b13920c8e93c89232fc96c73220bde26807984ae160e7c3',
-  'lib/client-session.ts': 'f1996d4eead1a04530ee53522dab29ddc158dec3536046f7c10547999180ea4e',
+  'lib/auth.ts': '6f4973a6cd952570f9d0b8ab76a47898ef84f2c7f17e09c959e469646736dcc7',
+  'lib/client-session.ts': '5639a547662ddd3fd364b0ca78669b35c238974b51a131c58a114d37759d9ae0',
   'lib/cn.ts': 'e05155c088aebc65066f00d1d3bcf556509d157e15c62c99ba391e58b28692e6',
   'lib/cookies.ts': 'ca53e11a9b83c462fecd2ee4eae8d2a4d41edccbde507f96af689645d9e9e359',
   'lib/date-block-matching.ts': '284b1f3d2d6bbd5c11029ad1374321365a958be35d175d8de1328e42b8111f3b',
@@ -243,12 +243,12 @@ const reviewedHashes = Object.freeze({
   'lib/doctor-record-snapshot.ts': '2ba93c05d22b00b4e7738d97b10156156a7761c9076184642efd994fca66144e',
   'lib/document-records.ts': 'ff94579da0c31e404de591f0648b509129b519a1cd47a05c87a727d520c28e2a',
   'lib/e2e-test-support.ts': 'b88ec8a7e3f6f5e9c7ac42219c116a9fb9e722b3c6515fc80e5dee1f49fa09d9',
-  'lib/eda/appointment-bff.ts': '83188d2be7a5b650f7610cd5a738f1cb62026e06aff6925b16fad67e53a64a7e',
-  'lib/eda/appointment-compatibility.ts': 'f4580e254fb18e8dc1f75e5bae6c17fc9e76175250e94d62e035d8936be4db0b',
+  'lib/eda/appointment-bff.ts': '1d02a850ba1831d9aa307016d74b971e8ff4bdb85258f54d234207f3fb50735b',
+  'lib/eda/appointment-compatibility.ts': 'a82e5f71bebc8abc28e59fa7d56a53955c64eb3872ff7d7ed4ef7f0a2dcc5fdb',
   'lib/eda/appointment-extras-bff.ts': '273b95acec463155adf255144a1a4bbb78f805e4ce368d26d2fe6d4a2f0ac5ab',
   'lib/eda/appointment-paths.ts': '4a58a3816d3d5c075f3800ba40691af0e77468f222bbdafd936cb7329735bdd8',
-  'lib/eda/appointment-read-bff.ts': 'b54f7bfb2bc0b79dca5e6b4c2a3f4944151368a94ba0df32f1cced33227b0ad5',
-  'lib/eda/appointment-read-dto.ts': '3ece74b3f898063eba42dd26c5220d6c3b24f1487df87095e39687a1e9102cbc',
+  'lib/eda/appointment-read-bff.ts': '8410b76c6f608ebe9eff3762b479b38e084846434b1f46c993809e56c74820ca',
+  'lib/eda/appointment-read-dto.ts': '62bb80becf4e0a1e4b7e4d59d6360b2de4572c6eded1bc1ff6c97db43209ca3a',
   'lib/eda/candidate.ts': '94f79ef985d6ff3301f3c902871b912d77229039bcbcc8d8ea56c7625b649115',
   'lib/eda/completion-bff.ts': '77df5538e99fbe17289781c66447877c1cabfb97e996f56261d0735f07aa3da9',
   'lib/eda/completion-consent-list.ts': '7dad713da1ae78a1d6efeaf2ea8722ef9ce4c8443db4e3201e61382185996175',
@@ -264,12 +264,12 @@ const reviewedHashes = Object.freeze({
   'lib/eda/messaging.ts': '7c1ab289d88e0548965842dee4681b18eb6811afa30e3a5805e826fcddb3c722',
   'app/api/webhooks/paymongo/route.ts': '5fafa793573492d260e044bd08538aa6319b0a14c99ab97ef88f6876af62e6df',
   'tests/paymongo-webhook.test.ts': '34a99551283f302c713ba57ab2b16ddda5d0b82011a4496e854950e7a5d2cb7a',
-  'lib/eda/mode-policy.ts': '5921c7199d805316fe318ef5e23fa962c3672150a465810a2729f82c32dff793',
+  'lib/eda/mode-policy.ts': 'bf88a04579ea6eb4e7b62e5914e32bbcbe341a8baf02c17d05d2a64743c6a50b',
   'lib/eda/patient-onboarding.ts': 'bf14670643dc52a6693e4bb8ea452b247b43834246196f28554d9686673e092d',
   'lib/eda/patient-record-notice.ts': '966b336c56669936b94c6470a6598802335f0509f562e2373142f841a97db35c',
   'lib/eda/patient-workflow.ts': '81de5bf45249c1d71da5f7df9fda58866fcbd3a998cc5ca50e4b01b277533f4b',
   'lib/eda/payment-bff.ts': '370dc6a9c0b25374168c6e5b0982c3a8559ad37f5f16234451b3cec3959ba8d8',
-  'lib/eda/payment-dto.ts': 'ee9aa64efb28fefeaa17c51695e06347d7cddfb174fa09046de7de82e4ffb496',
+  'lib/eda/payment-dto.ts': '8a84a18207e46237da2876dee3d82b33724973f6dbe92dc1b4285e4469ed248a',
   'lib/eda/payment.ts': 'f108996aaaaef9917b8ae6cc687110f73b3e72e3b7823b0625cff647718fa0d0',
   'lib/eda/portal-doctor-provision-bff.ts': '6df5fc7d2edcd352afc0ee4a2b83e33a3d1e44b2142b0be6f04847d380ac0a52',
   'lib/eda/portal-integrations-bff.ts': 'ff51b7ebe5e6acc3dca8c17b04cd2a2ad08964ee1200edbfddeb9bf4ea45e7b0',
@@ -283,7 +283,7 @@ const reviewedHashes = Object.freeze({
   'lib/eda/profile-qr-transport.ts': '7ebc4662fc1795cc8dbfa51e742daf2bcebc7f0fc33f0d5fd71e7c100c4f9ba5',
   'lib/eda/profile-qr-upload.ts': '5af7ab231a9d1561643825e7a243935a83c406e395b298fb77bcbbc79721d2b4',
   'lib/eda/profile-registration.ts': '07ca27c21521d8a57ea3937d1081688e5719d82be92ab678d2d5b0afccde69f3',
-  'lib/eda/profile.ts': '6dc94adde7c839066b3e1b1778499738d0b86232a440c6c23c3af6894371bf52',
+  'lib/eda/profile.ts': '675dcb211b0e8c66e1198719ee86d57d467ec3d8eb5168dcc3bfb40b8e59a398',
   'lib/eda/public-registration.ts': '7edf5c637ab3916e182693b9fd7b02e4173c61b775a36fb62bd5524e3d64ce6b',
   'lib/eda/records-bff.ts': '0e786ca3369c67caa776ea81955c6d916620ed35c44d697881de9195e4a15c1d',
   'lib/eda/records-composition.ts': 'd6d1fbd8c967eabea562ed1288a3023478043c426be99bfacdddec9259005aee',
@@ -306,10 +306,10 @@ const reviewedHashes = Object.freeze({
   'lib/ehr-biometric.ts': 'ba0188af749c9f22b46aefb9d6807d2497459f3f73f73d0dc99338226babfaf6',
   'lib/ehr-integration.ts': '42653855fc0680810d0e7db09338f615de7a51bb586a937b69bc9bc06b333231',
   'lib/env.ts': '14f94a1cd0702ae7607c2a8de43838cfee0f57d667ee615c7b5e4015c9a0f704',
-  'lib/errors.ts': '4338d92157e0a95d8e21c7e9d9584bdbfd03cfdbcb2a4b4491892870dbc7762a',
+  'lib/errors.ts': '3af29e8fff35615cc90fc5e80b45ab0c4b055d78b9ecaea50e2272d5d2ad9b72',
   'lib/form-validation.ts': '9f7ae3115b8c8d8f2fd5d9920eb57fe434c967f3993813bb26d5ba9a1e3469c5',
   'lib/gateway-actor.ts': '620521eeac45bd4b96ed0512b214bf46dc730d83aac4258a10fad6041c651cbe',
-  'lib/gateway.ts': '1d580fa61e5e33d53b8f704c02810eda5fe7104da29d504d77eb6a32fb71cf19',
+  'lib/gateway.ts': '47cf13de47f272788fa83bb12b82a471176a53a5e0c4b4c1788f9ef8fcaaba61',
   'lib/integration-api.ts': '28c82016ae6464c923b682d988fc8275f84deb8445ed8cd98c37daed5838f679',
   'lib/internal-auth.ts': '246c4562bd5d4ddf35b2366f49c5124b01781d8ebd81e8b91f21bcc0fa1a73aa',
   'lib/jwt.ts': 'acb2d4cb6353e2468244997729abe9d838e6677023ce9cc0a0509cfe2bd394d7',
@@ -337,11 +337,11 @@ const reviewedHashes = Object.freeze({
   'tests/appointment-error-safety.test.ts': '8f657aa7bd8394480e71c527e9039bffe8510590948bf6258f5c09073769c292',
   'tests/appointment-lifecycle.test.ts': '94505bc74cce68ebfe7b86bbfcab106676a716d5fd8cc072afbe82e15551460f',
   'tests/auth-policy.test.ts': 'f724bb2b9f2f3f7e8175e8eed66846ea130d719260b591920ca37de37f44f7c5',
-  'tests/bff-auth.test.ts': '60f12d85cfb5797cf89ac2d7ef641005371b85d560db12d827ec02ec6bad215f',
+  'tests/bff-auth.test.ts': '369e7bb252d040377ecb84481b1b4802ece8bc2e8b69427af8333b440e4ef644',
   'tests/cookies.test.ts': '9567dde1197dbc60db88e3d1a5bf5b9d0ffbd6375d0037f6ac5b6705055797af',
   'tests/doctor-date-blocks.test.ts': '4991273d672bb454e2ff719137231b358fbd5a271d1d58d76f2444627abc61fd',
   'tests/doctor-record-snapshot.test.ts': '25eb2b06571fbd9469fdb75ce877b4f52cd592277f05f725fbb3b0c6f40f7f01',
-  'tests/eda-appointment-compatibility.test.ts': '360d89257aca3d2d55440fb0ac186cb244ca61ff1fe05789bd4126d442f3f065',
+  'tests/eda-appointment-compatibility.test.ts': 'f84418399b94b923055735fc5317b86e0bd06e00f5b4b3eef81e5515ff697026',
   'tests/eda-appointment-reads.test.ts': '37fcf6685a8c9f72fa6bc3296b4284b3d678a3a89d2899fb37e00c56da70b06d',
   'tests/eda-appointment.test.ts': '2e92827a36d16fcb68129d68cabef52a41c3d7a1a07810ec330e0f0879927008',
   'tests/eda-completion-aggregates.test.ts': '1c3a55ed763cf52404322c82e64f193e08caffc796f69182cb30d7efb75247ea',
@@ -388,6 +388,13 @@ const reviewedHashes = Object.freeze({
   'lib/eda/patient-ratings-bff.ts': 'c83b488278743d25fbabcb8d9f95ab3dc5b947c9af2ecf44426fd88223295d8f',
   'tests/patient-ratings.test.ts': '419d23897814f1ac0f4b435b40a48d94e900de8190a8c5ee5cbcfc2b8f1150bc',
   'app/api/patient/doctors/[doctorId]/ratings/route.ts': '7413b04cec148c62b3c640a38721d1ba573bdcc6a914737ffbf290c047f28b74',
+  'app/api/auth/session/status/route.ts': '9bd4a81707142255f5e1664e9e92c88b7db162aea13ef27cf7d993435d35510c',
+  'app/api/auth/session/heartbeat/route.ts': 'a872143f5ad4b16f0ec79945f05059abd26677c51e2492ef93915ef3acbe0524',
+  'lib/session-activity-bff.ts': '89f24020b0e90ba769d605e013dc6cf21ca2298d2d01d273a4a7e95f94ad63df',
+  'tests/session-activity.test.ts': 'f840afa136eeb1ceedc2ff1155349c1b1d286f30271f7f5853659baf8d516fb3',
+  'lib/eda/retired-intake-brief.ts': '4b090dd9df002ffe9c8e285430d74dc3fc9378c89f928e366880dabd95079401',
+  'lib/eda/doctor-credentials.ts': 'e8f47429ddab6b00041655e791d6df906ab3b632bb9d7538c7b148baef95423c',
+  'tests/doctor-credentials.test.ts': '37baa1aa269baf0d474ccde4e995d66e2dd9f5e637f96e6b437c466a2cf391df',
 });
 
 const families = {
@@ -430,13 +437,13 @@ const families = {
     request:'Current VITAL admin membership, fixed system=vital, safe exact filters; export same-origin POST with explicit hospital dates, at most31 days and10000 events',
     response:'Safe metadata-only cursor page or complete formula-protected UTF8 CSV; typed actor name/email enrichment on selected admin pages only; exports remain metadata-only with no raw details or partial exports',
     statuses:[200,400,401,403,409,413,502,503,504],deps:['Gateway session','Core Profile administrator marker','Core durable audit intents','BGH Audit business list'],flags:['VITAL_EDA_ENABLED']},
-  intelligence: {owner:'Services Intelligence',entry:'lib/eda/intelligence-bff.ts',dispatch:'targetIntelligence',files:['lib/eda/intelligence-paths.ts'],tests:['intelligence-paths.test.ts','intelligence-departments.test.ts'],request:'Role-bound, same-origin, bounded draft/confirmation or brief command; Gateway session deadline and private signed actor; sandbox synthetic cases only',response:'Session-bound draft, concepts, deterministic brief, analysis job202 or interval-aware symptom reporting and cohort-local pattern aggregates; label writes retired410; no diagnostic inference',statuses:[200,202,400,401,403,409,410,503],deps:['Core Intelligence','private NLP','Gateway session status'],flags:['VITAL_AI_ENABLED','VITAL_AI_PATIENT_ENABLED or VITAL_AI_SANDBOX_ENABLED; brief actions independent of AI flags']},
+  intelligence: {owner:'Services Intelligence',entry:'lib/eda/intelligence-bff.ts',dispatch:'targetIntelligence',files:['lib/eda/intelligence-paths.ts'],tests:['intelligence-paths.test.ts','intelligence-departments.test.ts'],request:'Role-bound, same-origin, bounded draft/confirmation; assigned-doctor brief endpoints retired410; Gateway session deadline and private signed actor; sandbox synthetic cases only',response:'Session-bound draft, concepts, analysis job202 or interval-aware symptom reporting and cohort-local pattern aggregates; label writes retired410; no diagnostic inference',statuses:[200,202,400,401,403,409,410,503],deps:['Core Intelligence','private NLP','Gateway session status'],flags:['VITAL_AI_ENABLED','VITAL_AI_PATIENT_ENABLED or VITAL_AI_SANDBOX_ENABLED; brief actions independent of AI flags']},
   intakeConfig: {owner:'Web authenticated capability projection',entry:'lib/auth.ts',dispatch:'requireBffSession',files:[],tests:['intelligence-paths.test.ts'],request:'Passive resolved session GET; no draft data',response:'enabled boolean for patient normalization; no-store',statuses:[200,401],deps:['Gateway session'],flags:['VITAL_EDA_ENABLED']},
 
   revisions: { owner:'Services Appointment',entry:'lib/eda/appointment-revisions-bff.ts',dispatch:'targetAppointmentRevision',
     files:['lib/eda/appointment-revisions-paths.ts','lib/eda/appointment-paths.ts'],tests:['eda-appointment-revisions.test.ts'],
-    request:'Strict role-bound complaint correction, paged admin ratings, bounded calendar preview and atomic batch command with UUID idempotency key',
-    response:'Versioned complaint/history, rating page or calendar review/save receipt',statuses:[200,400,403,409,502,503],deps:['Core Appointment','Auth profiles'],flags:['VITAL_EDA_ENABLED','VITAL_EDA_APPOINTMENT_ENABLED']},
+    request:'Role-bound read-only complaint history; correction writes retired410 after owning read; paged admin ratings and bounded calendar commands',
+    response:'Read-only versioned complaint/history, retired correction410, rating page or calendar receipt',statuses:[200,400,401,403,409,410,502,503],deps:['Core Appointment','Auth profiles'],flags:['VITAL_EDA_ENABLED','VITAL_EDA_APPOINTMENT_ENABLED']},
   notifications: {owner:'Central Notification',entry:'lib/eda/notification-inbox-bff.ts',dispatch:'targetNotificationInbox',
     files:['lib/eda/notification-inbox.ts'],tests:['eda-appointment-revisions.test.ts'],request:'Recipient-scoped VITAL inbox pagination or same-origin mark-read UUID',
     response:'VITAL-only unread count, persistent read state, server-generated appointment destination',statuses:[200,400,403,404,502,503],deps:['Gateway Notification VITAL inbox'],flags:['VITAL_EDA_ENABLED','VITAL_EDA_APPOINTMENT_ENABLED']},
@@ -457,7 +464,7 @@ const families = {
     files: ['lib/eda/appointment-compatibility.ts', 'lib/eda/appointment-read-bff.ts', 'lib/eda/appointment-read-dto.ts'],
     tests: ['eda-appointment.test.ts', 'eda-appointment-reads.test.ts', 'eda-appointment-compatibility.test.ts', 'reschedule-usage.test.ts'],
     request: 'browserAppointmentInput; Idempotency-Key UUID on mutations; same-origin mutations; server command preparation supplies revisions',
-    response: 'single bounded doctor page with cursors; collectAppointmentRead/decodeAppointmentResponse for other legacy lists and command DTOs; processing is not completed',
+    response: 'single bounded doctor page with cursors; collectAppointmentRead/decodeAppointmentResponse for other legacy lists and command DTOs; processing is not completed; meetingAvailability is per appointment with nullable link details',
     statuses: [200, 201, 202, 409], deps: ['Core Appointment', 'Auth profiles', 'EHR identity/case receipt for booking/approval/follow-up', 'Payment checkout', 'Video finalization', 'Records completion snapshot'], flags: ['VITAL_EDA_ENABLED', 'VITAL_EDA_APPOINTMENT_ENABLED'] },
   extras: { owner: 'Services Appointment', entry: 'lib/eda/appointment-extras-bff.ts', dispatch: 'targetAppointmentExtras',
     policy: ['lib/eda/appointment-paths.ts', 'appointmentRoute'], files: ['lib/opqrst.ts', 'lib/rating-criteria.ts'], tests: ['doctor-profile-ratings-pagination.test.ts', 'eda-remaining-owners.test.ts', 'opqrst.test.ts'],
@@ -472,7 +479,7 @@ const families = {
     statuses: [200, 201], deps: ['Core Completion/Profile', 'Appointment composition for patient dashboard', 'notification Gateway inbox'], flags: ['VITAL_EDA_ENABLED', 'VITAL_EDA_COMPLETION_ENABLED'] },
   payment: { owner: 'Services Payment', entry: 'lib/eda/payment-bff.ts', dispatch: 'targetPayment',
     policy: ['lib/eda/mode-policy.ts', 'isPaymentCommand'], files: ['lib/eda/payment.ts', 'lib/eda/payment-dto.ts'], tests: ['eda-payment.test.ts'],
-    request: 'empty body only; UUID appointment and stable operation header; POST checkout, PATCH reconcile', response: 'paymentEnvelopeV1; operationStatus and payment projection; pending/unknown is 202',
+    request: 'empty body only; UUID appointment and stable operation header; POST checkout, PATCH reconcile', response: 'paymentEnvelopeV1; operationStatus, recoveryState, retryAfterSeconds and payment projection; pending/unknown is 202',
     statuses: [200, 202], deps: ['Core Appointment authorization', 'Integrations Payment', 'PayMongo through backend owner only'], flags: ['VITAL_EDA_ENABLED', 'VITAL_EDA_PAYMENT_ENABLED'] },
   records: { owner: 'Services Records; EHR clinical authority', entry: 'lib/eda/records-bff.ts', dispatch: 'targetRecords',
     policy: ['lib/eda/records-paths.ts', 'recordsRoute'], files: ['lib/eda/records.ts', 'lib/eda/records-dto.ts', 'lib/eda/records-composition.ts', 'lib/eda/records-upload.ts', 'lib/eda/records-pages.ts', 'lib/patient-file-open.ts'],
@@ -521,6 +528,9 @@ const families = {
     files: ['lib/eda/profile-registration.ts', 'lib/eda/profile-dto.ts'], tests: ['eda-public-registration.test.ts', 'eda-profile-registration.test.ts'],
     request: 'public registration schema; no browser-selected privileged Profile marker; independently verified pre-OTP purpose', response: 'Auth registration challenge and backend registration provenance, not authenticated login',
     statuses: [200, 201, 400, 409, 503], deps: ['Gateway/Auth registration', 'Services Profile registration receipt/bootstrap'], flags: ['VITAL_EDA_ENABLED'] },
+  retiredBrief: {owner:'Services Appointment authorizes read; Web retires intake brief',entry:'lib/eda/retired-intake-brief.ts',dispatch:'retiredIntakeBrief',files:['lib/auth.ts','lib/eda/appointment-revisions-paths.ts'],tests:['eda-appointment-revisions.test.ts'],request:'Authenticated assigned doctor, same-origin writes; owning complaint read verifies membership and ownership without forwarding any mutation',response:'no-store 410 APPOINTMENT_INTAKE_BRIEF_RETIRED; rotated session headers preserved; no clinical response body',statuses:[400,401,403,410,503],deps:['Core Appointment read authorization','Gateway session'],flags:['VITAL_EDA_ENABLED','VITAL_EDA_APPOINTMENT_ENABLED']},
+  doctorCredentials:{owner:'Auth credentials through Gateway; Core membership authorization',entry:'lib/eda/doctor-credentials.ts',dispatch:'reissueDoctorCredentials',files:['lib/auth.ts','lib/eda/profile.ts'],tests:['doctor-credentials.test.ts'],request:'Same-origin authenticated POST; current Core admin and target doctor UUID membership; bounded Auth call',response:'safe credential reissue acknowledgment, rotated token and cookies; no password returned',statuses:[200,400,401,403,404,502,503],deps:['Core Profile','Gateway','Auth'],flags:['VITAL_EDA_ENABLED']},
+  sessionActivity: {owner:'Gateway-owned idle session window',entry:'lib/session-activity-bff.ts',dispatch:'sessionActivity',files:['lib/auth.ts','lib/cookies.ts','lib/gateway.ts'],tests:['session-activity.test.ts'],request:'Authenticated passive session validation; status GET never extends activity; heartbeat POST requires same origin and genuine interaction',response:'no-store authoritative idle window; forwarded rotated access token and cookies; expired401 distinct from retryable unavailable503',statuses:[200,401,403,503],deps:['Gateway session status and heartbeat'],flags:[]},
   auth: { owner: 'UHSE_AUTH via Gateway; Web session adapter', entry: 'lib/gateway.ts',
     files: ['lib/auth.ts', 'lib/cookies.ts', 'lib/session-response.ts', 'lib/auth-error-response.ts', 'lib/password-policy.ts'],
     tests: ['auth-policy.test.ts', 'bff-auth.test.ts', 'cookies.test.ts', 'session-response.test.ts', 'sso-session.test.ts'],
@@ -582,7 +592,8 @@ POST /api/doctor/ai/sandbox/analyze
 POST /api/doctor/ai/sandbox/confirm
 POST /api/doctor/ai/sandbox/recommendations
 POST /api/admin/analytics/clusters/label
-GET,POST /api/doctor/appointments/[appointmentId]/intake-brief forward`);
+`);
+add('retiredBrief', `GET,POST /api/doctor/appointments/[appointmentId]/intake-brief`);
 add('patientRatings', `GET /api/patient/doctors/[doctorId]/ratings`);
 add('slotBatch', `POST /api/doctor/schedule/preview
 POST /api/doctor/schedule/batch`);
@@ -725,7 +736,10 @@ GET /api/admin/membership
 GET /internal/users/[user_id]/roles createEdaTransport
 GET /api/auth/me
 PATCH /api/auth/me gatewayFetchWithHeaders`);
+add('doctorCredentials','POST /api/admin/doctors/[authId]/credentials');
 add('registration', 'POST /api/auth/register');
+add('sessionActivity', `GET /api/auth/session/status
+POST /api/auth/session/heartbeat`);
 add('auth', `
 POST /api/auth/login gatewayLoginWithHeaders
 POST /api/auth/login/resend gatewayResendLoginOtp
@@ -743,7 +757,7 @@ POST /api/auth/password/change gatewayUpdateMyPassword
 POST /api/auth/me/password gatewayUpdateMyPassword
 POST /api/auth/me/profile-picture gatewayUploadMyProfilePicture
 POST /api/doctor/profile/picture gatewayUploadMyProfilePicture
-POST /api/admin/doctors/[authId]/credentials loggedFetch`);
+`);
 add('ehr', `
 GET /api/patient/ehr-access/session
 POST /api/patient/ehr-access/end-session

@@ -179,7 +179,7 @@ export function createPaymentStore(pool: Pool): PaymentStore {
     byAppointment: async id => (await read(`SELECT * FROM payments WHERE "appointmentId"=$1`, [id]))[0] ?? null,
     byId: async id => (await read(`SELECT * FROM payments WHERE id=$1`, [id]))[0] ?? null,
     due: (now, limit) => read(`SELECT * FROM payments WHERE "providerMode"='sandbox' AND "reviewCode" IS DISTINCT FROM 'RECONCILIATION_EXHAUSTED'
-      AND ("checkoutSessionId" IS NOT NULL OR "refundId" IS NOT NULL) AND "nextReconcileAt"<=$1
+      AND "nextReconcileAt"<=$1
       AND ("reconcileLeaseUntil" IS NULL OR "reconcileLeaseUntil"<=$1)
       AND NOT EXISTS (SELECT 1 FROM payment_association_holds h WHERE h."billingLineageId"=payments."billingLineageId" AND h.state='prepared')
       ORDER BY "nextReconcileAt",id LIMIT $2`, [now, limit]),

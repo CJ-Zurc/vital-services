@@ -30,3 +30,5 @@ export const emergencyContactSchema = z.object({ fullName: z.string().trim().min
   phoneNumber: z.string().transform(x => x.trim().replace(/[\s()-]/g, "")).transform(x => /^09\d{9}$/.test(x) ? "+63" + x.slice(1) : x)
     .pipe(z.string().regex(/^\+639\d{9}$/)) }).strict();
 export const complaintSchema = z.string().trim().max(2000).nullable().optional().transform(value => value || null);
+// Drafts and historical records may be incomplete; final bookings may not.
+export const bookingComplaintSchema = z.string().trim().min(1, 'Enter your chief complaint.').max(2000);
