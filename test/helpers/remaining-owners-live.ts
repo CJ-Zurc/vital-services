@@ -12,7 +12,7 @@ import { envelopeFromRow, type OutboxRow } from '../../src/eda/infrastructure/ou
 import { fixture, type Context } from './payment-live.js';
 
 export async function remainingOwnersLiveScenarios(t: TestContext, context: Context) {
-  await t.test('S6 PostgreSQL complaint concurrency and atomic calendar reviews preserve private history',()=>fixture(context,async f=>{
+  await t.test('S6 PostgreSQL retired complaint edits preserve history and calendar reviews remain atomic',()=>fixture(context,async f=>{
     const owner=createAppointmentExtras(context.core,{}),meta=()=>({operationId:randomUUID(),requestHash:'a'.repeat(64)});
     const actor={...f.actor,authId:f.doctorAuthId,role:'doctor' as const,resource:f.appointmentId,scopes:['appointments.intake.read','appointments.intake.write']};
     await context.core.query('UPDATE appointments SET status=\'confirmed\',"scheduledAt"=\'2099-11-01T01:00:00\',"proposedEndAt"=\'2099-11-01T01:30:00\' WHERE id=$1',[f.appointmentId]);
@@ -21,9 +21,23 @@ export async function remainingOwnersLiveScenarios(t: TestContext, context: Cont
     await context.core.query(`UPDATE appointment_access SET "grantedAt"=NOW(),"grantUntil"=NOW()+INTERVAL '1 hour' WHERE "appointmentId"=$1`,[f.appointmentId]);
     await context.core.query(`INSERT INTO consent_records(id,"patientId","appointmentId","consentType",accepted) VALUES($1,$2,$3,'medical_record',true)`,[randomUUID(),f.patientId,f.appointmentId]);
     try {
-      const attempts=await Promise.allSettled([owner.correctComplaint(actor,f.appointmentId,meta(),{expectedVersion:0,chiefComplaint:'Fictional correction A'}),owner.correctComplaint(actor,f.appointmentId,meta(),{expectedVersion:0,chiefComplaint:'Fictional correction B'})]);
-      assert.equal(attempts.filter(result=>result.status==='fulfilled').length,1);
-      const history=await owner.complaint(actor,f.appointmentId,{});assert.equal(history.history.length,1);assert.equal(history.history[0].previousText,null);
+      const originalComplaint = 'Fictional patient complaint';
+      const recordedComplaint = 'Fictional historical correction';
+      const historyId = randomUUID();
+      await context.core.query('INSERT INTO pre_consultations (id,"appointmentId","chiefComplaint") VALUES ($1,$2,$3)',
+        [randomUUID(), f.appointmentId, recordedComplaint]);
+      await context.core.query(`INSERT INTO chief_complaint_history
+        (id,"appointmentId","previousText","currentText","doctorAuthId","appointmentVersion")
+        VALUES ($1,$2,$3,$4,$5,0)`, [historyId, f.appointmentId, originalComplaint, recordedComplaint, f.doctorAuthId]);
+      await Promise.all(['Fictional correction A', 'Fictional correction B'].map(chiefComplaint =>
+        assert.rejects(owner.correctComplaint(actor, f.appointmentId, meta(), { expectedVersion: 0, chiefComplaint }),
+          { status: 410, code: 'APPOINTMENT_COMPLAINT_EDITING_RETIRED' })));
+      const history = await owner.complaint(actor, f.appointmentId, {});
+      assert.equal(history.canEdit, false);
+      assert.equal(history.version, 0);
+      assert.equal(history.chiefComplaint, recordedComplaint);
+      assert.deepEqual(history.history.map(({ id, previousText, currentText }) => ({ id, previousText, currentText })),
+        [{ id: historyId, previousText: originalComplaint, currentText: recordedComplaint }]);
       const calendar={...actor,resource:f.doctorAuthId,scopes:['appointments.blocks.read','appointments.blocks.write']};
       const selection={mode:'custom',dates:['2099-11-01','2099-11-03']};
       const first=await previewDateBlocks(context.core,calendar,selection,Date.now());
