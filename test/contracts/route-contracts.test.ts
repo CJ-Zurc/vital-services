@@ -47,7 +47,7 @@ function get(path: string) {
 function method(path: string, verb = 'GET') { return get(path).methods.find((row: any) => row.method === verb); }
 
 test('route contract review maps every current Web route and exported method without claiming runtime parity', () => {
-  assert.equal(current.length, 189, 'A changed route inventory requires explicit source review.');
+  assert.equal(current.length, 190, 'A changed route inventory requires explicit source review.');
   for (const route of current) {
     const result = get(route.path);
     assert.equal(result.reviewed, true, route.path + ': ' + JSON.stringify(result.gates));
@@ -238,4 +238,9 @@ test('route contract review gates unknown missing changed and mismatched route e
 test('Complaint pattern read has signed Intelligence ownership and no patient member projection',()=>{
  const row=method('/api/admin/analytics/patterns','GET');assert.equal(row.family,'intelligence');assert.equal(row.dispatch.symbol,'targetIntelligence');assert.equal(row.requiredRole,'admin');
  assert.equal(method('/api/admin/analytics/dashboard','GET').family,'intelligence');
+});
+
+
+test('Maya webhook is an enabled service relay with durable owner acknowledgment',()=>{
+ const row=method('/api/webhooks/maya','POST');assert.equal(row.family,'mayaWebhook');assert.equal(row.dispatch.symbol,'receiveMayaWebhook');assert.match(row.requiredRole,/Maya/);assert.match(row.authentication,/Ingress secret/);assert.equal(row.dispatch.frontDoor.targetModeAccepted,true);
 });

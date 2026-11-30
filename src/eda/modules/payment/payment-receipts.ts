@@ -21,7 +21,7 @@ export function createPaymentReceipts(
     try {
       await tx.query('BEGIN');
       const row = (await tx.query(`
-        SELECT id,"appointmentId","providerOriginAppointmentId","doctorAuthId","paymongoPaymentId",
+        SELECT id,"appointmentId","providerOriginAppointmentId","doctorAuthId",COALESCE("providerPaymentId","paymongoPaymentId") AS "paymongoPaymentId",
           "paymentProvider","providerMode","amountCentavos",currency,status,"paidAt","verifiedAt",
           "refundedAt","reviewRequired","receiptPdf","receiptHash"
         FROM payments WHERE "billingLineageId"=$1 AND "patientAuthId"=$2

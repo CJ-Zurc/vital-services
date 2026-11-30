@@ -102,6 +102,8 @@ model GoogleMeetGeneration {
 }
 
 model Payment {
+  providerPaymentId String?
+  currentCheckoutOperationId String? @unique(map: "payments_current_checkout_key")
   providerOriginAppointmentId String?
   id              String          @id @default(uuid())
   appointmentId   String          @unique
@@ -148,6 +150,7 @@ model Payment {
 
   invoice Invoice?
 
+  @@unique([paymentProvider, providerPaymentId], map: "payments_provider_payment_key")
   @@map("payments")
   @@index([nextReconcileAt, reconcileLeaseUntil])
   version Int @default(0)
@@ -428,4 +431,16 @@ model ProfileRevisionProjection {
   role String
   observedAt DateTime @default(now())
   @@map("profile_revision_projections")
+}
+
+model MayaWebhookNotification {
+  id String @id
+  paymentId String
+  referenceNumber String?
+  receivedAt DateTime @default(now())
+  processedAt DateTime?
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  @@index([processedAt, nextAttemptAt], map: "maya_webhook_due_idx")
+  @@map("maya_webhook_notifications")
 }

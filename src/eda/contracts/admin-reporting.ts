@@ -9,6 +9,6 @@ export function reportRange(raw:unknown):ReportRange{
 }
 export function reportBounds(range:ReportRange){return [new Date(range.from+"T00:00:00+08:00").toISOString().slice(0,-1),new Date(Date.parse(range.to+"T00:00:00+08:00")+86400000).toISOString().slice(0,-1)];}
 export function reportBucketSql(column:string,interval:ReportRange["interval"]){return interval==="daily"?column:interval==="weekly"?"date_trunc('week',"+column+")::date":"date_trunc('month',"+column+")::date";}
-export interface CollectionsReport{range:ReportRange;currency:"PHP";providerMode:"sandbox";series:{date:string;collectedCentavos:number;refundedCentavos:number;netCentavos:number}[];totals:{collectedCentavos:number;refundedCentavos:number;netCentavos:number}}
+export interface CollectionsReport{providers?:{provider:string;collectedCentavos:number;refundedCentavos:number}[];range:ReportRange;currency:"PHP";providerMode:"sandbox";series:{date:string;collectedCentavos:number;refundedCentavos:number;netCentavos:number}[];totals:{collectedCentavos:number;refundedCentavos:number;netCentavos:number}}
 export interface SatisfactionReport{range:ReportRange;count:number;overall:number|null;criteria:{friendlinessAttitude:number|null;professionalism:number|null;explanation:number|null;careServices:number|null}}
 export interface SpecialtyReport{range:ReportRange;total:number;items:{specialty:string;count:number}[]}
