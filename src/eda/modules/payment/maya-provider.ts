@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {boundedJsonReceipt} from '../../infrastructure/http-receipt.js';
 import {ProviderError,type PaymentProvider,type CheckoutObservation} from './payment-provider.js';
 const base='https://pg-sandbox.paymaya.com';
+const checkoutHosts = ['payments-web-sandbox.paymaya.com', 'payments-web-sandbox.maya.ph'];
 const id=z.uuid();
 const reference=z.string().min(1).max(36);
 const amount=z.union([z.string().regex(/^\d+(?:\.\d{1,2})?$/),z.number().finite().nonnegative()]);
@@ -10,8 +11,17 @@ export function mayaCentavos(value:unknown){
  const parsed=amount.parse(value),text=String(parsed);if(!/^\d+(?:\.\d{1,2})?$/.test(text))throw new ProviderError('MAYA_AMOUNT_INVALID',false);
  const [whole,fraction='']=text.split('.');const cents=BigInt(whole!)*100n+BigInt(fraction.padEnd(2,'0'));if(cents<1n||cents>2147483647n)throw new ProviderError('MAYA_AMOUNT_INVALID',false);return Number(cents);
 }
-export function mayaCheckoutUrl(value:unknown){const text=z.string().max(2048).parse(value);const url=new URL(text);
- if(!text.startsWith('https://payments-web-sandbox.paymaya.com/')||/[\s\\\u0000-\u001f]/.test(text)||url.username||url.password||url.port)throw new ProviderError('MAYA_URL_INVALID',false);return text;}
+export function mayaCheckoutUrl(value: unknown) {
+  const text = z.string().max(2048).parse(value);
+  if (/[\s\\\u0000-\u001f\u007f]/.test(text) || !checkoutHosts.some(host => text.startsWith('https://' + host + '/'))) {
+    throw new ProviderError('MAYA_URL_INVALID', false);
+  }
+  const url = new URL(text);
+  if (!checkoutHosts.includes(url.hostname) || url.username || url.password || url.port) {
+    throw new ProviderError('MAYA_URL_INVALID', false);
+  }
+  return text;
+}
 export function createMayaProvider(options:{publicKey:string;secretKey:string;fetcher?:typeof fetch}):PaymentProvider{
  if(!options.publicKey.startsWith('pk-')||!options.secretKey.startsWith('sk-'))throw new Error('MAYA_KEYS_REQUIRED');
  const fetcher=options.fetcher??fetch;

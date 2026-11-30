@@ -6,29 +6,31 @@ import type { Pool } from 'pg';
 import type { Actor } from '../src/eda/contracts/actor.js';
 import { DomainError } from '../src/eda/contracts/actor.js';
 import { createAppointmentReads, serializeReadSlot } from '../src/eda/modules/appointment/appointment-reads.js';
+import { appointmentRuntime } from '../src/eda/modules/appointment/appointment-runtime.js';
 
-function fixture(){
+function fixture(withDraft=false){
   const authId=randomUUID(),userId=randomUUID(),id=randomUUID(),patientAuthId=randomUUID();
   const actor:Actor={authId,role:'doctor',resource:authId,scopes:['appointments.requests.read'],correlationId:randomUUID(),isSuperAdmin:false,serviceId:'vital-web'};
   const row={id,doctorId:userId,patientId:randomUUID(),doctorAuthId:authId,patientAuthId,status:'pending',consultationType:'virtual',version:2,
     scheduledAt:new Date('2026-10-16T01:00:00Z'),proposedEndAt:new Date('2026-10-16T02:00:00Z'),billingLineageId:randomUUID(),associationVersion:1,sourceAppointmentId:null};
   const calls:{sql:string;args:unknown[]}[]=[];let revoked=false;
+  const draft={id:randomUUID(),version:0,slotDate:'2099-12-01',startTime:'23:30:00',endTime:'00:30:00',consultationType:'virtual',isPublished:false,appointments:[]};
   const query=async(sql:string,args:unknown[]=[])=>{calls.push({sql,args});
     const privacy=accessFixtureSql(sql,args,row);if(privacy)return privacy;
     if(/^(BEGIN|COMMIT|ROLLBACK)/.test(sql))return{rows:[]};
-    if(sql.includes(' AS revision')&&sql.includes('COUNT(*)'))return{rows:[{revision:'fixture',total:sql.includes('SELECT a.*,p.')?'1':'0'}]};
+    if(sql.includes(' AS revision')&&sql.includes('COUNT(*)'))return{rows:[{revision:'fixture',total:sql.includes('SELECT a.*,p.')||withDraft&&sql.includes('FROM schedules s WHERE')&&args[3]===false?'1':'0'}]};
     if(sql.includes('SELECT md5(jsonb_build_array'))return{rows:[{revision:'a'.repeat(32)}]};
     if(sql.includes('SELECT p.* FROM vital_'))return{rows:revoked?[]:[{userId,specialty:'Cardiology',availabilityType:'both'}]};
     if(sql.includes('SELECT a.*,p.'))return{rows:[row]};
     if(sql.includes('SELECT id,version FROM appointments'))return{rows:[{id:row.id,version:row.version}]};
     if(sql.includes('SELECT EXISTS'))return{rows:[{active:true}]};
-    if(sql.includes('FROM schedules s WHERE'))return{rows:[]};
+    if(sql.includes('FROM schedules s WHERE'))return{rows:withDraft&&args[3]===false?[draft]:[]};
     if(sql.includes('SELECT id,"fromStatus"')||sql.includes('SELECT a.id,a.status'))return{rows:[]};
     throw new Error('UNEXPECTED_READ:'+sql);
   };
   const pool={query,connect:async()=>({query,release(){}})} as unknown as Pool;
   const reads=createAppointmentReads(pool,{payment:{byAppointment:async()=>null}});
-  return{actor,row,calls,reads,pool,revoke:()=>{revoked=true;}};
+  return{actor,row,calls,reads,pool,draft,revoke:()=>{revoked=true;}};
 }
 test('appointment reads enforce exact request scope resource role and current membership',async()=>{
   const f=fixture();
@@ -44,6 +46,32 @@ test('appointment pending requests bind owning doctor and pending status without
   assert.equal(query.args[0],f.row.doctorId);assert.equal(query.args[1],'pending');assert.match(query.sql,/createdAt"::timestamp DESC/);
   assert.equal(result.requests[0]?.payment,null);assert.equal(result.requests[0]?.consultation,null);
   assert.ok(f.calls.every(c=>! /INSERT|UPDATE|DELETE/.test(c.sql)));
+});
+test('appointment runtime reads stored virtual payment status with checkout disabled', async () => {
+  const { actor, pool, row } = fixture();
+  const integrationsPool = {
+    async query(sql: string, values: unknown[]) {
+      assert.match(sql, /^SELECT .* FROM payments WHERE /);
+      assert.deepEqual(values, [row.id]);
+      return { rows: [{
+        appointmentId: row.id, billingLineageId: row.billingLineageId, associationVersion: row.associationVersion,
+        patientAuthId: row.patientAuthId, doctorAuthId: row.doctorAuthId,
+        paymentProvider: 'paymongo', status: 'pending', amount: '400.00',
+        checkoutUrl: 'https://checkout.paymongo.com/fixture', paidAt: null, refundEligible: null,
+      }] };
+    },
+  } as unknown as Pool;
+  const runtime = appointmentRuntime({ corePool: pool, integrationsPool }, undefined, {
+    VITAL_EDA_ENABLED: 'true',
+    VITAL_EDA_APPOINTMENT_ENABLED: 'true',
+    VITAL_EDA_PAYMENT_ENABLED: 'false',
+  });
+  assert.ok(runtime?.reads);
+  const result = await runtime.reads.list({ ...actor, role: 'patient', scopes: ['appointments.read'] });
+  assert.deepEqual(result.appointments[0]?.payment, {
+    paymentProvider: 'paymongo', status: 'pending', amount: '400.00', checkoutUrl: null,
+    paidAt: null, refundEligible: null,
+  });
 });
 test('appointment reads reject invalid page sizes dates and stale payment associations',async()=>{
   const f=fixture();await assert.rejects(f.reads.listRequests(f.actor,{limit:51}));
@@ -72,4 +100,18 @@ test('appointment owner absence gates payment and patient dashboard instead of s
   const result=await f.reads.schedules({...f.actor,scopes:['appointments.schedule.read']});
   assert.deepEqual(result.doctor,{specialty:'Cardiology',availabilityType:'both',hasActivePaymentQr:true});assert.deepEqual(result.slots,[]);
   assert.equal(result.meta.total,0);assert.equal(result.meta.nextCursor,null);
+});
+
+test('SCH-05 doctor read includes an unpublished unbooked overnight draft without making it selectable',async()=>{
+  const f=fixture(true);
+  const result=await f.reads.schedules({...f.actor,scopes:['appointments.schedule.read']});
+  assert.equal(result.meta.total,1);
+  assert.equal(result.slots[0].id,f.draft.id);
+  assert.equal(result.slots[0].isPublished,false);
+  assert.equal(result.slots[0].isSelectable,false);
+  assert.equal(result.slots[0].endsNextDay,true);
+  assert.deepEqual(result.slots[0].appointments,[]);
+  assert.deepEqual(result.slots[0].pendingAppointments,[]);
+  await assert.rejects(f.reads.schedules({...f.actor,role:'patient',scopes:['appointments.schedule.read']}),{status:403});
+  f.revoke();await assert.rejects(f.reads.schedules({...f.actor,scopes:['appointments.schedule.read']}),{code:'APPOINTMENT_MEMBERSHIP_REVOKED'});
 });

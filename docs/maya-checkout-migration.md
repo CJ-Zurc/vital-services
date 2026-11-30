@@ -79,7 +79,7 @@ No live payment-mode switch is implemented. Non-sandbox Maya configuration is re
 ## Behavioral changes and compatibility
 
 - Internal ledger arithmetic remains integer PHP centavos. Maya receives the corresponding decimal amount and a stable operation UUID as `requestReferenceNumber`.
-- Create Checkout uses the public key. Retrieval uses the secret key. Hosted URLs are restricted to `https://payments-web-sandbox.paymaya.com/`; browser redirects never prove payment.
+- Create Checkout uses the public key. Retrieval uses the secret key. Hosted checkout URLs must use HTTPS on either `payments-web-sandbox.paymaya.com` or `payments-web-sandbox.maya.ph`. Verify payment through the Maya API.
 - Authoritative retrieval must match the stored reference, payment/session ID, amount and currency. Appointment ownership/lineage/version checks remain in place. Only verified success advances payment-dependent appointment behavior; authorization/processing states do not count as paid.
 - Ambiguous creation is recovered through retrieval by reference, not another blind POST or PayMongo's idempotency policy. Multiple/no reference matches remain unresolved. A pending transaction whose original redirect URL was lost is not given a fabricated URL; verified paid outcomes can still reconcile. Persistent ambiguity needs investigation before another attempt.
 - Explicit retry after a definitive creation rejection with no provider session, or a verified closed/failed attempt, creates a new operation and retains the earlier reference. Unknown attempts continue through retrieval using their original reference. Known checkout IDs use ordinary retrieval.

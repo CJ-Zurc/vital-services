@@ -85,8 +85,8 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       (SELECT COUNT(*)::int FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status IN ('approved','confirmed')) AS "bookedCount",
       (SELECT COUNT(*)::int FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status='pending') AS "pendingCount",
       $3::text AS "calendarRevision"
-      FROM schedules s WHERE s."doctorId"=$1 AND (s."isPublished" OR EXISTS(SELECT 1 FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status::text=ANY($2::text[])))`,
-      values:[doctorId,publicView?['approved','confirmed']:active,revision],
+      FROM schedules s WHERE s."doctorId"=$1 AND (NOT $4::boolean OR s."isPublished" OR EXISTS(SELECT 1 FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status::text=ANY($2::text[])))`,
+      values:[doctorId,publicView?['approved','confirmed']:active,revision,publicView],
       order:[{key:'slotDate',direction:'ASC',cast:'date'},{key:'startTime',direction:'ASC',cast:'time'},{key:'id',direction:'ASC',cast:'text'}]});
     if(await calendarRevision(doctorId)!==revision)throw new DomainError(409,'APPOINTMENT_READ_SNAPSHOT_CHANGED','Calendar changed during composition.');
     return {items:result.items.map(slot=>serializeReadSlot(slot,page.at,publicView)),meta:{...result.meta,calendarRevision:revision}};

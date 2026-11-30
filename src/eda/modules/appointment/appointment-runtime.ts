@@ -28,6 +28,15 @@ export function appointmentRuntime(databases:{corePool:Pool;integrationsPool:Poo
   // Unextracted owners are deliberately absent, not success-shaped placeholders.
   const module=createAppointmentModule(databases.corePool,configuredOwners);const saga=createAppointmentSaga(databases.corePool,configuredOwners);
   const maintenance=createAppointmentMaintenance(databases.corePool,configuredOwners,payment);
-  const reads=createAppointmentReads(databases.corePool,{...(payment?{payment:createPaymentStore(databases.integrationsPool)}:{}),...(video?{video}:{})});
+  const paymentStore = createPaymentStore(databases.integrationsPool);
+  const reads = createAppointmentReads(databases.corePool, {
+    payment: {
+      async byAppointment(id) {
+        const stored = await paymentStore.byAppointment(id);
+        return !payment && stored ? { ...stored, checkoutUrl: null } : stored;
+      },
+    },
+    ...(video ? { video } : {}),
+  });
   return{module,saga,reads,ehrLifecycle,bookingAcknowledgment:createBookingAcknowledgments(databases.corePool,{regularPath:environment.VITAL_RECORDS_FONT_REGULAR_FILE??"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",boldPath:environment.VITAL_RECORDS_FONT_BOLD_FILE??"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"}),listRequests:reads.streamRequests,resume:(actor,id,meta,body)=>resumeAppointmentSaga(databases.corePool,actor,id,meta,body),async maintenanceTick(){await saga.recover();if(ehrLifecycle){await ehrLifecycle.abandonExpired();await ehrLifecycle.deliver();}const lifecycle=await maintenance.lifecycle();const deliveries=await maintenance.deliverBilling();return{...lifecycle,deliveries};}};
 }

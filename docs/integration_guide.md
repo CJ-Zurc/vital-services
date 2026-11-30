@@ -114,3 +114,6 @@ See [credential, checkout and schedule recovery](credentials-checkout-schedule.m
 
 
 See [Maya Checkout sandbox migration and lead-developer setup](maya-checkout-migration.md) for the new provider contract, webhook trust boundary, additive migration and rollout configuration.
+
+
+See [RTP scheduling, access and loading corrections](rtp-scheduling-portal.md) for SCH-05/SCH-10, the paired Auth fixes and verification limits.
