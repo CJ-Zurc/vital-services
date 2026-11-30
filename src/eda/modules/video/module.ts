@@ -7,9 +7,12 @@ export function createVideoModule(pool:Pool,authority:VideoAuthority,association
   return {
     associations,
     async resource(actor:Actor,id:string){requireScope(actor,'video.resource.read',id);const context=await authority.appointment(actor,id);
-      const row=context.videoResourceId?(await pool.query(`SELECT * FROM video_resources WHERE id=$1 AND "doctorId"=$2 AND "billingLineageId"=$3 AND "preparedWorkflowId" IS NULL`,[context.videoResourceId,context.doctorId,context.billingLineageId])).rows[0]
-        :(await pool.query(`SELECT * FROM video_resources WHERE "appointmentId"=$1 AND "doctorId"=$2 AND "associationVersion"=$3 AND "preparedWorkflowId" IS NULL`,[id,context.doctorId,context.associationVersion])).rows[0];
-      if(context.consultationType==='virtual'&&!row)fail(503,'RESOURCE_NOT_FINALIZED');return{appointmentId:id,resourceId:row?.id??null,version:row?.version??0,associationVersion:context.associationVersion,meetingProvider:row?.provider??null,meetingUrl:row?.meetingUrl??null,normalizedMeetingUrl:row?.normalizedMeetingUrl??null,meetingUrlHash:row?.meetingUrlHash??null,meetingValidationStatus:row?.validationStatus==='validated'?'valid':row?.validationStatus??null,meetingLinkGeneratedAt:row?.linkGeneratedAt?.toISOString()??null,meetingLinkSavedAt:row?.linkSavedAt?.toISOString()??null};
+      const row=context.videoResourceId?(await pool.query(`SELECT * FROM video_resources WHERE id=$1`,[context.videoResourceId])).rows[0]
+        :(await pool.query(`SELECT * FROM video_resources WHERE "appointmentId"=$1 AND "doctorId"=$2 AND "associationVersion"=$3`,[id,context.doctorId,context.associationVersion])).rows[0];
+      if(row&&context.videoResourceId&&(row.doctorId!==context.doctorId||row.billingLineageId!==context.billingLineageId))fail(409,'ASSOCIATION_MISMATCH');
+      const visible=row&&!row.preparedWorkflowId&&!row.retiredAt?row:undefined;
+      const meetingAvailability = context.consultationType!=='virtual'?'not_required':visible?'ready':row?.preparedWorkflowId?'processing':['pending','pending_patient_confirmation','rejected','cancelled','rescheduled'].includes(context.status)?'not_created':'needs_attention';
+      return{meetingAvailability,appointmentId:id,resourceId:visible?.id??null,version:visible?.version??0,associationVersion:context.associationVersion,meetingProvider:visible?.provider??null,meetingUrl:visible?.meetingUrl??null,normalizedMeetingUrl:visible?.normalizedMeetingUrl??null,meetingUrlHash:visible?.meetingUrlHash??null,meetingValidationStatus:visible?.validationStatus==='validated'?'valid':visible?.validationStatus??null,meetingLinkGeneratedAt:visible?.linkGeneratedAt?.toISOString()??null,meetingLinkSavedAt:visible?.linkSavedAt?.toISOString()??null};
     },
     async tick(){await associations.recover();return{processed:true};},
   };

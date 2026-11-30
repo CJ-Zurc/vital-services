@@ -401,9 +401,10 @@ export function createProfileModule(db: CorePrismaClient, commandGuard?: Profile
     },
     async adminDoctors(actor: Actor,raw:unknown={}) {
       ownRole(actor, "admin");requireScope(actor, "profile.admin.read", actor.authId);
-      const {page,pageSize,search,doctorId}=z.object({doctorId:z.uuid().optional(),page:z.coerce.number().int().min(1).max(100000).default(1),pageSize:z.coerce.number().int().min(1).max(50).default(10),search:z.string().trim().max(160).default('')}).strict().parse(raw);
+      const {page,pageSize,search,doctorId,doctorAuthId}=z.object({doctorAuthId:z.uuid().optional(),doctorId:z.uuid().optional(),page:z.coerce.number().int().min(1).max(100000).default(1),pageSize:z.coerce.number().int().min(1).max(50).default(10),search:z.string().trim().max(160).default('')}).strict().parse(raw);
       return db.$transaction(async tx=>{
         await requireProfileAdmin(tx,actor);
+        if(doctorAuthId){const item=await tx.vitalDoctor.findFirst({where:{authId:doctorAuthId,user:{role:'doctor'}},select:doctorSelect});return{items:item?[item]:[],total:item?1:0,page:1,pageSize};}
         const state=await tx.doctorDirectoryState.findUnique({where:{id:1}});
         if(!state?.generation)throw new DomainError(503,'DOCTOR_DIRECTORY_INITIALIZING','The doctor directory is preparing. Please retry shortly.');
         const where:Prisma.VitalDoctorWhereInput={...(doctorId?{userId:doctorId}:{}),user:{role:'doctor'},...(search?{OR:[{specialty:{contains:search,mode:'insensitive'}},{prcLicense:{contains:search,mode:'insensitive'}},{directoryEntries:{some:{generation:state.generation,OR:[{name:{contains:search,mode:'insensitive'}},{email:{contains:search,mode:'insensitive'}}]}}}]}:{})};

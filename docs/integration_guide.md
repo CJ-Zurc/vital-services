@@ -109,3 +109,5 @@ See [EHR lifecycle integration](ehr-lifecycle-integration.md) for the new scoped
 \n\nSee [capstone dashboard and portal refinements](capstone-dashboard-experience.md) for interval-aware reporting, Dashboard tabs, code replacement, loading states, and verification limits.\n
 
 See [portal loading, complaints and session dialogs](portal-loading-modals.md) for the required patient complaint, retired doctor edits/brief approvals, and paired portal release.
+
+See [credential, checkout and schedule recovery](credentials-checkout-schedule.md).

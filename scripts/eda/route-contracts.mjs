@@ -25,7 +25,7 @@ const reviewedHashes = Object.freeze({
   'app/api/doctor/appointments/[appointmentId]/ehr/status/route.ts': 'e359968bda4348f05038d5236345d2370cec6f732537389150b168d476567b00',
   'app/api/doctor/appointments/[appointmentId]/ehr/retry/route.ts': '45e5d443d9eddd41625ab6084d28ca02c451f2ff30dc039b7e9efd4850d532f9',
   'app/api/patient/appointments/[appointmentId]/ehr/status/route.ts': 'e359968bda4348f05038d5236345d2370cec6f732537389150b168d476567b00',
-  'lib/eda/doctor-directory-query.ts': '0c2f63a398048517fd2b34df015c6e257cb97479d8a3944eb5d45581de325540',
+  'lib/eda/doctor-directory-query.ts': '3f76081d76b0d5a96a6a6e953565a146fa6410ee29733abc7e938680361f4f97',
   'lib/rating-criteria.ts': 'f70fe4f727c8c442639ea451eb2cd930e5dc22e7064b5724c37c8f2d924919d1',
   'lib/eda/admin-doctors-bff.ts': '09b1ae0e44153fa728b5e42df717a6eae8f63616539c19a03e4e237e5e95808e',
   'tests/doctor-profile-ratings-pagination.test.ts': 'e5a1dfc24ba7b5a99e8c84c143a8a2a2a8605925d2a35c6741b247efba3b0ad5',
@@ -117,7 +117,7 @@ const reviewedHashes = Object.freeze({
   'app/api/admin/concerns/route.ts': '668f696b3acc07f886fb4a529d1320f126cfaec07bc68b9a8feb1ab29bd8f2b8',
   'app/api/admin/consent/route.ts': '2b794449aecdd21865684e890b9add1e5b196c46a31f81b5ac842aabb2fb33e2',
   'app/api/admin/dashboard/route.ts': '2b794449aecdd21865684e890b9add1e5b196c46a31f81b5ac842aabb2fb33e2',
-  'app/api/admin/doctors/[authId]/credentials/route.ts': '6ae2422aac5148668ef3db62c05e6f14903aea6523e9d6b956289f4288fb8b69',
+  'app/api/admin/doctors/[authId]/credentials/route.ts': 'ed6438d29984873883ca3f7b006ce5bca68b3a421cc39df94629f940f2953a21',
   'app/api/admin/doctors/route.ts': '538eaa8ac7fb6d4d53ed653bfc06844d6131794247d32845c8bbddcd6c9a93d3',
   'app/api/admin/membership/route.ts': 'fd135765f187852cfb04b81661e69b6b49fd14b433a9d7209779593d5fd63a1b',
   'app/api/admin/messaging/conversations/[conversationId]/hold/route.ts': 'd7733f9989bff43c1188db02c8c83592be328520a051378c2dc8798c0b40a976',
@@ -247,8 +247,8 @@ const reviewedHashes = Object.freeze({
   'lib/eda/appointment-compatibility.ts': 'a82e5f71bebc8abc28e59fa7d56a53955c64eb3872ff7d7ed4ef7f0a2dcc5fdb',
   'lib/eda/appointment-extras-bff.ts': '273b95acec463155adf255144a1a4bbb78f805e4ce368d26d2fe6d4a2f0ac5ab',
   'lib/eda/appointment-paths.ts': '4a58a3816d3d5c075f3800ba40691af0e77468f222bbdafd936cb7329735bdd8',
-  'lib/eda/appointment-read-bff.ts': 'b54f7bfb2bc0b79dca5e6b4c2a3f4944151368a94ba0df32f1cced33227b0ad5',
-  'lib/eda/appointment-read-dto.ts': '3ece74b3f898063eba42dd26c5220d6c3b24f1487df87095e39687a1e9102cbc',
+  'lib/eda/appointment-read-bff.ts': '8410b76c6f608ebe9eff3762b479b38e084846434b1f46c993809e56c74820ca',
+  'lib/eda/appointment-read-dto.ts': '62bb80becf4e0a1e4b7e4d59d6360b2de4572c6eded1bc1ff6c97db43209ca3a',
   'lib/eda/candidate.ts': '94f79ef985d6ff3301f3c902871b912d77229039bcbcc8d8ea56c7625b649115',
   'lib/eda/completion-bff.ts': '77df5538e99fbe17289781c66447877c1cabfb97e996f56261d0735f07aa3da9',
   'lib/eda/completion-consent-list.ts': '7dad713da1ae78a1d6efeaf2ea8722ef9ce4c8443db4e3201e61382185996175',
@@ -264,12 +264,12 @@ const reviewedHashes = Object.freeze({
   'lib/eda/messaging.ts': '7c1ab289d88e0548965842dee4681b18eb6811afa30e3a5805e826fcddb3c722',
   'app/api/webhooks/paymongo/route.ts': '5fafa793573492d260e044bd08538aa6319b0a14c99ab97ef88f6876af62e6df',
   'tests/paymongo-webhook.test.ts': '34a99551283f302c713ba57ab2b16ddda5d0b82011a4496e854950e7a5d2cb7a',
-  'lib/eda/mode-policy.ts': '586abbf50407b93819e0bcb4838b4d48661c1aeef8b3aeb3bf21b3270eb958c3',
+  'lib/eda/mode-policy.ts': 'bf88a04579ea6eb4e7b62e5914e32bbcbe341a8baf02c17d05d2a64743c6a50b',
   'lib/eda/patient-onboarding.ts': 'bf14670643dc52a6693e4bb8ea452b247b43834246196f28554d9686673e092d',
   'lib/eda/patient-record-notice.ts': '966b336c56669936b94c6470a6598802335f0509f562e2373142f841a97db35c',
   'lib/eda/patient-workflow.ts': '81de5bf45249c1d71da5f7df9fda58866fcbd3a998cc5ca50e4b01b277533f4b',
   'lib/eda/payment-bff.ts': '370dc6a9c0b25374168c6e5b0982c3a8559ad37f5f16234451b3cec3959ba8d8',
-  'lib/eda/payment-dto.ts': 'ee9aa64efb28fefeaa17c51695e06347d7cddfb174fa09046de7de82e4ffb496',
+  'lib/eda/payment-dto.ts': '8a84a18207e46237da2876dee3d82b33724973f6dbe92dc1b4285e4469ed248a',
   'lib/eda/payment.ts': 'f108996aaaaef9917b8ae6cc687110f73b3e72e3b7823b0625cff647718fa0d0',
   'lib/eda/portal-doctor-provision-bff.ts': '6df5fc7d2edcd352afc0ee4a2b83e33a3d1e44b2142b0be6f04847d380ac0a52',
   'lib/eda/portal-integrations-bff.ts': 'ff51b7ebe5e6acc3dca8c17b04cd2a2ad08964ee1200edbfddeb9bf4ea45e7b0',
@@ -283,7 +283,7 @@ const reviewedHashes = Object.freeze({
   'lib/eda/profile-qr-transport.ts': '7ebc4662fc1795cc8dbfa51e742daf2bcebc7f0fc33f0d5fd71e7c100c4f9ba5',
   'lib/eda/profile-qr-upload.ts': '5af7ab231a9d1561643825e7a243935a83c406e395b298fb77bcbbc79721d2b4',
   'lib/eda/profile-registration.ts': '07ca27c21521d8a57ea3937d1081688e5719d82be92ab678d2d5b0afccde69f3',
-  'lib/eda/profile.ts': '6dc94adde7c839066b3e1b1778499738d0b86232a440c6c23c3af6894371bf52',
+  'lib/eda/profile.ts': '675dcb211b0e8c66e1198719ee86d57d467ec3d8eb5168dcc3bfb40b8e59a398',
   'lib/eda/public-registration.ts': '7edf5c637ab3916e182693b9fd7b02e4173c61b775a36fb62bd5524e3d64ce6b',
   'lib/eda/records-bff.ts': '0e786ca3369c67caa776ea81955c6d916620ed35c44d697881de9195e4a15c1d',
   'lib/eda/records-composition.ts': 'd6d1fbd8c967eabea562ed1288a3023478043c426be99bfacdddec9259005aee',
@@ -393,6 +393,8 @@ const reviewedHashes = Object.freeze({
   'lib/session-activity-bff.ts': '89f24020b0e90ba769d605e013dc6cf21ca2298d2d01d273a4a7e95f94ad63df',
   'tests/session-activity.test.ts': 'f840afa136eeb1ceedc2ff1155349c1b1d286f30271f7f5853659baf8d516fb3',
   'lib/eda/retired-intake-brief.ts': '4b090dd9df002ffe9c8e285430d74dc3fc9378c89f928e366880dabd95079401',
+  'lib/eda/doctor-credentials.ts': 'e8f47429ddab6b00041655e791d6df906ab3b632bb9d7538c7b148baef95423c',
+  'tests/doctor-credentials.test.ts': '37baa1aa269baf0d474ccde4e995d66e2dd9f5e637f96e6b437c466a2cf391df',
 });
 
 const families = {
@@ -462,7 +464,7 @@ const families = {
     files: ['lib/eda/appointment-compatibility.ts', 'lib/eda/appointment-read-bff.ts', 'lib/eda/appointment-read-dto.ts'],
     tests: ['eda-appointment.test.ts', 'eda-appointment-reads.test.ts', 'eda-appointment-compatibility.test.ts', 'reschedule-usage.test.ts'],
     request: 'browserAppointmentInput; Idempotency-Key UUID on mutations; same-origin mutations; server command preparation supplies revisions',
-    response: 'single bounded doctor page with cursors; collectAppointmentRead/decodeAppointmentResponse for other legacy lists and command DTOs; processing is not completed',
+    response: 'single bounded doctor page with cursors; collectAppointmentRead/decodeAppointmentResponse for other legacy lists and command DTOs; processing is not completed; meetingAvailability is per appointment with nullable link details',
     statuses: [200, 201, 202, 409], deps: ['Core Appointment', 'Auth profiles', 'EHR identity/case receipt for booking/approval/follow-up', 'Payment checkout', 'Video finalization', 'Records completion snapshot'], flags: ['VITAL_EDA_ENABLED', 'VITAL_EDA_APPOINTMENT_ENABLED'] },
   extras: { owner: 'Services Appointment', entry: 'lib/eda/appointment-extras-bff.ts', dispatch: 'targetAppointmentExtras',
     policy: ['lib/eda/appointment-paths.ts', 'appointmentRoute'], files: ['lib/opqrst.ts', 'lib/rating-criteria.ts'], tests: ['doctor-profile-ratings-pagination.test.ts', 'eda-remaining-owners.test.ts', 'opqrst.test.ts'],
@@ -477,7 +479,7 @@ const families = {
     statuses: [200, 201], deps: ['Core Completion/Profile', 'Appointment composition for patient dashboard', 'notification Gateway inbox'], flags: ['VITAL_EDA_ENABLED', 'VITAL_EDA_COMPLETION_ENABLED'] },
   payment: { owner: 'Services Payment', entry: 'lib/eda/payment-bff.ts', dispatch: 'targetPayment',
     policy: ['lib/eda/mode-policy.ts', 'isPaymentCommand'], files: ['lib/eda/payment.ts', 'lib/eda/payment-dto.ts'], tests: ['eda-payment.test.ts'],
-    request: 'empty body only; UUID appointment and stable operation header; POST checkout, PATCH reconcile', response: 'paymentEnvelopeV1; operationStatus and payment projection; pending/unknown is 202',
+    request: 'empty body only; UUID appointment and stable operation header; POST checkout, PATCH reconcile', response: 'paymentEnvelopeV1; operationStatus, recoveryState, retryAfterSeconds and payment projection; pending/unknown is 202',
     statuses: [200, 202], deps: ['Core Appointment authorization', 'Integrations Payment', 'PayMongo through backend owner only'], flags: ['VITAL_EDA_ENABLED', 'VITAL_EDA_PAYMENT_ENABLED'] },
   records: { owner: 'Services Records; EHR clinical authority', entry: 'lib/eda/records-bff.ts', dispatch: 'targetRecords',
     policy: ['lib/eda/records-paths.ts', 'recordsRoute'], files: ['lib/eda/records.ts', 'lib/eda/records-dto.ts', 'lib/eda/records-composition.ts', 'lib/eda/records-upload.ts', 'lib/eda/records-pages.ts', 'lib/patient-file-open.ts'],
@@ -527,6 +529,7 @@ const families = {
     request: 'public registration schema; no browser-selected privileged Profile marker; independently verified pre-OTP purpose', response: 'Auth registration challenge and backend registration provenance, not authenticated login',
     statuses: [200, 201, 400, 409, 503], deps: ['Gateway/Auth registration', 'Services Profile registration receipt/bootstrap'], flags: ['VITAL_EDA_ENABLED'] },
   retiredBrief: {owner:'Services Appointment authorizes read; Web retires intake brief',entry:'lib/eda/retired-intake-brief.ts',dispatch:'retiredIntakeBrief',files:['lib/auth.ts','lib/eda/appointment-revisions-paths.ts'],tests:['eda-appointment-revisions.test.ts'],request:'Authenticated assigned doctor, same-origin writes; owning complaint read verifies membership and ownership without forwarding any mutation',response:'no-store 410 APPOINTMENT_INTAKE_BRIEF_RETIRED; rotated session headers preserved; no clinical response body',statuses:[400,401,403,410,503],deps:['Core Appointment read authorization','Gateway session'],flags:['VITAL_EDA_ENABLED','VITAL_EDA_APPOINTMENT_ENABLED']},
+  doctorCredentials:{owner:'Auth credentials through Gateway; Core membership authorization',entry:'lib/eda/doctor-credentials.ts',dispatch:'reissueDoctorCredentials',files:['lib/auth.ts','lib/eda/profile.ts'],tests:['doctor-credentials.test.ts'],request:'Same-origin authenticated POST; current Core admin and target doctor UUID membership; bounded Auth call',response:'safe credential reissue acknowledgment, rotated token and cookies; no password returned',statuses:[200,400,401,403,404,502,503],deps:['Core Profile','Gateway','Auth'],flags:['VITAL_EDA_ENABLED']},
   sessionActivity: {owner:'Gateway-owned idle session window',entry:'lib/session-activity-bff.ts',dispatch:'sessionActivity',files:['lib/auth.ts','lib/cookies.ts','lib/gateway.ts'],tests:['session-activity.test.ts'],request:'Authenticated passive session validation; status GET never extends activity; heartbeat POST requires same origin and genuine interaction',response:'no-store authoritative idle window; forwarded rotated access token and cookies; expired401 distinct from retryable unavailable503',statuses:[200,401,403,503],deps:['Gateway session status and heartbeat'],flags:[]},
   auth: { owner: 'UHSE_AUTH via Gateway; Web session adapter', entry: 'lib/gateway.ts',
     files: ['lib/auth.ts', 'lib/cookies.ts', 'lib/session-response.ts', 'lib/auth-error-response.ts', 'lib/password-policy.ts'],
@@ -733,6 +736,7 @@ GET /api/admin/membership
 GET /internal/users/[user_id]/roles createEdaTransport
 GET /api/auth/me
 PATCH /api/auth/me gatewayFetchWithHeaders`);
+add('doctorCredentials','POST /api/admin/doctors/[authId]/credentials');
 add('registration', 'POST /api/auth/register');
 add('sessionActivity', `GET /api/auth/session/status
 POST /api/auth/session/heartbeat`);
@@ -753,7 +757,7 @@ POST /api/auth/password/change gatewayUpdateMyPassword
 POST /api/auth/me/password gatewayUpdateMyPassword
 POST /api/auth/me/profile-picture gatewayUploadMyProfilePicture
 POST /api/doctor/profile/picture gatewayUploadMyProfilePicture
-POST /api/admin/doctors/[authId]/credentials loggedFetch`);
+`);
 add('ehr', `
 GET /api/patient/ehr-access/session
 POST /api/patient/ehr-access/end-session

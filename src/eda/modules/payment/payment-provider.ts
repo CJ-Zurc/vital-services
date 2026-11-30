@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { boundedJsonReceipt } from "../../infrastructure/http-receipt.js";
 
@@ -26,6 +27,7 @@ export interface RefundObservation {
 }
 
 export interface PaymentProvider {
+  checkoutContext?: string;
   createCheckout(input: {
     operationId: string; appointmentId: string; billingLineageId: string;
     amountCentavos: number; currency: "PHP"; successUrl: string; cancelUrl: string;
@@ -235,6 +237,8 @@ export function createPaymongoProvider(options: {
   }
 
   return {
+    // Bump the adapter version whenever endpoint or fixed checkout payload mapping changes.
+    checkoutContext: createHash("sha256").update("vital-checkout-payload-v1:"+base+":"+options.secret).digest("hex"),
     async createCheckout(input) {
       const i = parse(createCheckoutInput, input, "PAYMONGO_INVALID_INPUT", true);
       const observation = observeCheckout(await request("POST", "/checkout_sessions", { data: { attributes: {

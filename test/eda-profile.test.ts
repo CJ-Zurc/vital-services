@@ -871,3 +871,13 @@ test('doctor onboarding needs credentials and signature but no Bio or Education 
  const result=(await guarded.workflows.commit(doctor,workflowId,{input,receipt:receipt('doctor.onboarding',workflowId,input)},metadata())).data as Row;
  assert.equal(result.isDoctorOnboardingComplete,true);assert.equal(result.bio,'Legacy profile');assert.equal(result.education,'Legacy school');
 });
+
+
+test('credential target lookup uses one Core Auth-ID query without directory scans',async()=>{
+ let allowed=true,calls=0;const target=randomUUID();
+ const tx={vitalAdmin:{findUnique:async()=>allowed?{authId,userId:authId,user:{id:authId,authId}}:null},vitalDoctor:{findFirst:async(query:any)=>{calls++;assert.deepEqual(query.where,{authId:target,user:{role:'doctor'}});return{authId:target};}}};
+ const module=createProfileModule({$transaction:async(execute:any)=>execute(tx)} as unknown as CorePrismaClient);
+ const admin={...actor('admin'),scopes:['profile.admin.read']};
+ const value=await module.adminDoctors(admin,{page:1,pageSize:1,doctorAuthId:target});assert.equal(value.items[0]?.authId,target);assert.equal(calls,1);
+ allowed=false;await assert.rejects(module.adminDoctors(admin,{doctorAuthId:target}));assert.equal(calls,1);
+});

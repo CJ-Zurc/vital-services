@@ -359,3 +359,47 @@ test("EDA Payment actual router module and PayMongo adapter compose through one 
     assert.equal(data.data.payment.amount, "500.00"); assert.equal(calls, 1);
   } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });
+
+
+test('checkout recovery reuses exact request and key, clears only the verified uncertainty hold',async()=>{
+ const f=fixture();f.provider.checkoutContext='same-credential-and-contract';const create=f.provider.createCheckout;const requests:unknown[]=[];let first=true;
+ f.provider.createCheckout=async input=>{requests.push(structuredClone(input));if(first){first=false;throw new ProviderError('PAYMONGO_TIMEOUT',false);}return create(input);};
+ const command=f.metadata();const initial=await f.module.checkout(f.actor(),f.context.appointmentId,command);assert.equal(initial.operationStatus,'unknown');
+ f.advance();const recovered=await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());
+ assert.equal(recovered.operationStatus,'completed');assert.equal(recovered.payment?.reviewRequired,false);assert.ok(recovered.payment?.checkoutUrl);assert.deepEqual(requests[0],requests[1]);
+ const replay=await f.module.checkout(f.actor(),f.context.appointmentId,command);assert.equal(replay.operationStatus,'completed');assert.equal(requests.length,2);
+});
+for(const scenario of ['legacy','expired','changed-key','exhausted'] as const)test('ambiguous checkout requires staff for '+scenario,async()=>{
+ const f=fixture();f.provider.checkoutContext='original';let calls=0;f.provider.createCheckout=async()=>{calls++;throw new ProviderError('PAYMONGO_TIMEOUT',false);};
+ await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());
+ if(scenario==='legacy')f.provider.checkoutContext=undefined;
+ if(scenario==='changed-key')f.provider.checkoutContext='replacement';
+ if(scenario==='expired')f.advance(24*3600000);else f.advance();
+ if(scenario==='exhausted'){for(let i=0;i<4;i++){await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());f.advance(901000);}}
+ const before=calls;const result=await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());assert.equal(result.recoveryState,'staff_review');assert.equal(calls,before);assert.equal(result.payment?.reviewRequired,true);
+});
+
+
+test('worker and concurrent refresh recover one shared checkout operation',async()=>{
+ const f=fixture();f.provider.checkoutContext='context';const original=f.provider.createCheckout;let attempts=0;
+ f.provider.createCheckout=async input=>{attempts++;if(attempts===1)throw new ProviderError('PAYMONGO_TIMEOUT',false);return original(input);};
+ await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());f.advance();
+ await Promise.all([f.module.workerTick(),f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata())]);
+ assert.equal(attempts,2);assert.ok((await f.store.byAppointment(f.context.appointmentId))?.checkoutSessionId);
+});
+
+
+test('checkout recovery refuses altered request evidence without provider calls',async()=>{
+ const f=fixture();f.provider.checkoutContext='context';let calls=0;f.provider.createCheckout=async()=>{calls++;throw new ProviderError('PAYMONGO_TIMEOUT',false);};
+ await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());
+ const op=[...f.store.operations.values()][0]!;op.requestBody!.firstRequest={...(op.requestBody!.firstRequest as Record<string,unknown>),amountCentavos:1};
+ f.advance();const outcome=await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());assert.equal(calls,1);assert.equal(outcome.recoveryState,'staff_review');
+});
+
+test('worker recovers an interrupted execution marker with its original provider key',async()=>{
+ const f=fixture();f.provider.checkoutContext='context';const create=f.provider.createCheckout;const keys:string[]=[];
+ f.provider.createCheckout=async input=>{keys.push(input.operationId);if(keys.length===1)throw new ProviderError('PAYMONGO_TIMEOUT',false);return create(input);};
+ await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());
+ const op=[...f.store.operations.values()][0]!;op.status='pending';op.leaseOwner=randomUUID();op.leaseUntil=new Date(0).toISOString();
+ f.advance();await f.module.workerTick();f.advance();await f.module.workerTick();assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);
+});

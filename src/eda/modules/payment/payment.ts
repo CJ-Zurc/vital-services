@@ -27,7 +27,8 @@ export type PaymentV1 = Pick<PaymentRow, "id" | "appointmentId" | "billingLineag
   "providerMode" | "amount" | "currency" | "status" | "checkoutSessionId" | "checkoutUrl" | "paymentIntentId" | "paymongoPaymentId" |
   "refundId" | "refundReason" | "refundEligible" | "paidAt" | "verifiedAt" | "failedAt" | "refundRequestedAt" | "refundedAt" |
   "reviewRequired" | "reviewCode" | "lastReconciledAt">;
-export interface PaymentResult { payment: PaymentV1 | null; operationStatus: OperationStatus; operationId?: string }
+export type CheckoutRecoveryState = "preparing"|"retrying"|"staff_review"|"ready"|"failed";
+export interface PaymentResult { recoveryState?:CheckoutRecoveryState;retryAfterSeconds?:number|null; payment: PaymentV1 | null; operationStatus: OperationStatus; operationId?: string }
 type AuditType = "checkout_prepared" | "paid" | "status_changed" | "review_requested" | "receipt_linked" | "refund_requested" | "invoice_created";
 const safeDate = (date: string | null) => date === null || Number.isFinite(Date.parse(date));
 function fail(status: number, code: string): never { throw new DomainError(status, code, "Payment operation could not be completed."); }
@@ -65,10 +66,10 @@ async function replay(tx: PaymentTx, input: PaymentCommand): Promise<PaymentResu
   const existing = await tx.command(input.actorId, input.operationId);
   if (!existing) return null;
   if (existing.requestHash !== input.requestHash || existing.action !== input.action || existing.resourceId !== input.resourceId) fail(409, "COMMAND_REPLAY_CONFLICT");
-  return existing.status === "completed" ? existing.result as PaymentResult : null;
+  return existing.status === "completed" && !["pending","unknown"].includes((existing.result as PaymentResult|null)?.operationStatus??"") ? existing.result as PaymentResult : null;
 }
 async function saved(tx: PaymentTx, input: PaymentCommand, result: PaymentResult) {
-  await tx.saveCommand({ ...input, status: "completed", result });
+  await tx.saveCommand({ ...input, status: ["pending","unknown"].includes(result.operationStatus)?"pending":"completed", result: ["pending","unknown"].includes(result.operationStatus)?null:result });
   return result;
 }
 export function createPaymentModule(config: {
@@ -86,7 +87,7 @@ export function createPaymentModule(config: {
   } catch { throw new Error("PAYMENT_APP_ORIGIN_INVALID"); }
   const active = () => { if (!config.enabled) fail(503, "PAYMENT_OWNER_DISABLED"); };
   const result = (row: PaymentRow | null, status: OperationStatus = "completed", operationId?: string, allowCheckout = false): PaymentResult =>
-    ({ payment: paymentDto(row, allowCheckout), operationStatus: status, ...(operationId ? { operationId } : {}) });
+    ({ payment: paymentDto(row, allowCheckout), operationStatus: status, recoveryState:row?.reviewRequired?"staff_review":status==="failed"?"failed":status==="completed"?"ready":"preparing",retryAfterSeconds:["pending","unknown"].includes(status)?60:null, ...(operationId ? { operationId } : {}) });
   async function patient(actor: Actor, id: string, scope: string) {
     active(); z.uuid().parse(id);
     if (actor.role !== "patient") fail(403, "PAYMENT_ACTOR_DENIED");
@@ -158,7 +159,7 @@ export function createPaymentModule(config: {
     return requestHash("STATE", row.id, state);
   };
   async function operationOutcome(key: string, lineage: string, owner: string, input: PaymentCommand | null,
-    actor: Actor | null, execute: () => Promise<CheckoutObservation | RefundObservation>, correlationId: string) {
+    actor: Actor | null, execute: () => Promise<CheckoutObservation | RefundObservation>, correlationId: string, recovering=false) {
     let operation: PaymentOperationRow;
     try {
       operation = await store.transaction(lineage, async tx => {
@@ -178,6 +179,7 @@ export function createPaymentModule(config: {
         if (!row || !claimed || claimed.status !== "pending" || claimed.leaseOwner !== owner
           || !claimed.leaseUntil || Date.parse(claimed.leaseUntil) <= now()) fail(409, "PAYMENT_OPERATION_LEASE_LOST");
         const firstPaid = "checkoutSessionId" in observation ? applyCheckout(row, observation, context) : (applyRefund(row, observation), false);
+        if(recovering && context?.payable && row.reviewCode==="PROVIDER_OUTCOME_UNKNOWN"){row.reviewRequired=false;row.reviewCode=null;}
         claimed.status = "completed"; claimed.providerId = "checkoutSessionId" in observation ? observation.checkoutSessionId : observation.refundId;
         claimed.result = { providerId: claimed.providerId }; claimed.error = null; claimed.leaseOwner = null; claimed.leaseUntil = null;
         await tx.saveOperation(claimed);
@@ -198,13 +200,49 @@ export function createPaymentModule(config: {
         op.status = definite ? "failed" : "unknown"; op.error = definite ? "PROVIDER_REQUEST_REJECTED" : "PROVIDER_OUTCOME_UNKNOWN";
         op.leaseOwner = null; op.leaseUntil = null; await tx.saveOperation(op);
         row.reviewRequired = true; row.reviewCode = op.error;
+        if(op.operationType==="checkout")row.nextReconcileAt=definite?null:delay(Math.min(900,60*2**Math.max(0,op.attempts-1)),now());
+        const providerCode=typeof error==="object"&&error!==null&&"code" in error&&/^PAYMONGO_[A-Z0-9_]+$/.test(String(error.code))?String(error.code):"CHECKOUT_PROCESSING_ERROR";
+        console.warn(JSON.stringify({event:"payment.operation_unresolved",operationId:op.id,correlationId,providerCode}));
         await effect(tx, row, "review_requested", actor, correlationId);
         const outcome = result(row, op.status, op.id);
+        if(op.status==='unknown'&&retryableCheckout(op,row)){outcome.recoveryState='retrying';outcome.retryAfterSeconds=Math.min(900,60*2**Math.max(0,op.attempts-1));}
         return input ? saved(tx, input, outcome) : outcome;
       });
     }
   }
+  const checkoutRequestSchema=z.object({operationId:z.uuid(),appointmentId:z.uuid(),billingLineageId:z.uuid(),amountCentavos:z.number().int().positive(),currency:z.literal('PHP'),successUrl:z.string().url(),cancelUrl:z.string().url()}).strict();
+  function retryableCheckout(op:PaymentOperationRow|undefined,row:PaymentRow|null){
+    if(!op||!row||!['pending','unknown'].includes(op.status)||op.operationType!=='checkout')return false;
+    const input=checkoutRequestSchema.safeParse(op.requestBody?.firstRequest);
+    const began=op.firstAttemptAt?Date.parse(op.firstAttemptAt):null;
+    return Boolean(input.success&&provider.checkoutContext&&op.requestBody?.checkoutContext===provider.checkoutContext&&op.attempts<5
+      &&(began===null?op.executionStartedAt===null:Number.isFinite(began)&&now()>=began&&now()-began<23*3600000)
+      &&input.data.operationId===op.id&&input.data.appointmentId===row.appointmentId&&input.data.billingLineageId===row.billingLineageId&&input.data.amountCentavos===row.amountCentavos);
+  }
+  async function recoverCheckout(snapshot:PaymentRow,correlationId:string,actor:Actor|null){
+    const key=`checkout:${snapshot.billingLineageId}`,owner=randomUUID();
+    const claim=await store.transaction(snapshot.billingLineageId,async tx=>{
+      const row=await tx.paymentById(snapshot.id),op=await tx.operation(key);
+      if(!row||!op||op.operationType!=='checkout'||row.checkoutSessionId||row.status!=='pending'||row.reviewRequired&&row.reviewCode!=='PROVIDER_OUTCOME_UNKNOWN')return null;
+      if(op.status==='completed'||op.status==='failed')return null;
+      if(op.leaseOwner&&op.leaseUntil&&Date.parse(op.leaseUntil)>now())return null;
+      if(!retryableCheckout(op,row)){
+        row.reviewRequired=true;row.reviewCode='PROVIDER_OUTCOME_UNKNOWN';row.nextReconcileAt=null;
+        await tx.savePayment(row);return null;
+      }
+      const input=checkoutRequestSchema.parse(op.requestBody!.firstRequest);
+      if(row.nextReconcileAt&&Date.parse(row.nextReconcileAt)>now())return null;
+      const context=await contextForOutcome(row);if(!context?.payable)return null;
+      if(!op.firstAttemptAt){try{const fresh=await billing.verifyIntent(op.authorizationIntentId!);association(row,fresh);if(!fresh.payable)return null;}catch{return null;}}
+      op.status='pending';op.executionStartedAt=null;op.leaseOwner=owner;op.leaseUntil=delay(60,now());await tx.saveOperation(op);
+      return input;
+    });
+    if(!claim){const row=await store.byId(snapshot.id),op=(await store.operationsForPayment(snapshot.id)).find(o=>o.operationType==='checkout');const outcome=result(row,op?.status??'unknown');if(retryableCheckout(op,row)){outcome.recoveryState='retrying';outcome.retryAfterSeconds=row?.nextReconcileAt?Math.max(1,Math.ceil((Date.parse(row.nextReconcileAt)-now())/1000)):60;}return outcome;}
+    const outcome=await operationOutcome(key,snapshot.billingLineageId,owner,null,actor,()=>provider.createCheckout(claim),correlationId,true);
+    return outcome;
+  }
   async function reconcileRow(snapshot: PaymentRow, correlationId: string, actor: Actor | null = null) {
+    if(!snapshot.checkoutSessionId&&!snapshot.refundId)return recoverCheckout(snapshot,correlationId,actor);
     const owner = randomUUID();
     const claimed = await store.transaction(snapshot.billingLineageId, async tx => {
       const row = await tx.paymentById(snapshot.id);
@@ -304,6 +342,7 @@ export function createPaymentModule(config: {
           requestHash: requestHash("PROVIDER", key, { amountCentavos: row.amountCentavos, currency: row.currency, appointmentId: id }), status: "pending",
           providerId: null, result: null, error: null, actorAuthId: actor.authId, authorizationIntentId, executionStartedAt: null,
           firstAttemptAt: null, leaseOwner: owner, leaseUntil: delay(60, now()), attempts: 0, requestBody: null, correlationId: actor.correlationId };
+        if(op.operationType==='checkout'&&!op.executionStartedAt)op.requestBody={checkoutContext:provider.checkoutContext??null,firstRequest:{operationId:op.id,appointmentId:id,billingLineageId:row.billingLineageId,amountCentavos:row.amountCentavos,currency:'PHP',successUrl:`${origin.origin}/payment/paymongo/return?appointment=${id}&payment=success`,cancelUrl:`${origin.origin}/payment/paymongo/return?appointment=${id}&payment=cancelled`}};
         op.status = "pending"; op.error = null; op.leaseOwner = owner; op.leaseUntil = delay(60, now()); op.authorizationIntentId = authorizationIntentId;
         if (existing) await tx.saveOperation(op); else await tx.insertOperation(op);
         return { row, op };
@@ -324,10 +363,7 @@ export function createPaymentModule(config: {
           await tx.saveCommand({ ...input, status: "pending", result: null }); return outcome;
         });
       }
-      return operationOutcome(key, intent.billingLineageId, owner, input, actor, () => provider.createCheckout({ operationId: op.id,
-        appointmentId: id, billingLineageId: row.billingLineageId, amountCentavos: row.amountCentavos, currency: "PHP",
-        successUrl: `${origin.origin}/payment/paymongo/return?appointment=${id}&payment=success`,
-        cancelUrl: `${origin.origin}/payment/paymongo/return?appointment=${id}&payment=cancelled` }), actor.correlationId);
+      return operationOutcome(key, intent.billingLineageId, owner, input, actor, () => provider.createCheckout(checkoutRequestSchema.parse(op.requestBody!.firstRequest)), actor.correlationId);
     },
     async reconcile(actor: Actor, id: string, metadata: PaymentMetadata) {
       const context = await patient(actor, id, "payments.reconcile");
@@ -351,7 +387,7 @@ export function createPaymentModule(config: {
           const op = await tx.operation(expired.operationKey); const row = await tx.paymentById(snapshot.id);
           if (!op || !row || op.status !== "pending" || !op.leaseUntil || Date.parse(op.leaseUntil) > now() || !op.executionStartedAt) return;
           op.status = "unknown"; op.error = "PROVIDER_OUTCOME_UNKNOWN"; op.leaseOwner = null; op.leaseUntil = null; await tx.saveOperation(op);
-          row.reviewRequired = true; row.reviewCode = op.error; await effect(tx, row, "review_requested", null, op.correlationId);
+          row.reviewRequired = true; row.reviewCode = op.error;row.nextReconcileAt=delay(60,now()); await effect(tx, row, "review_requested", null, op.correlationId);
         });
       }
       const due = await store.due(new Date(now()).toISOString(), 20); let index = 0;
