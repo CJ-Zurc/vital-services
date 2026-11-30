@@ -6,6 +6,7 @@ import type { Pool } from 'pg';
 import type { Actor } from '../src/eda/contracts/actor.js';
 import { DomainError } from '../src/eda/contracts/actor.js';
 import { createAppointmentReads, serializeReadSlot } from '../src/eda/modules/appointment/appointment-reads.js';
+import { appointmentRuntime } from '../src/eda/modules/appointment/appointment-runtime.js';
 
 function fixture(withDraft=false){
   const authId=randomUUID(),userId=randomUUID(),id=randomUUID(),patientAuthId=randomUUID();
@@ -45,6 +46,32 @@ test('appointment pending requests bind owning doctor and pending status without
   assert.equal(query.args[0],f.row.doctorId);assert.equal(query.args[1],'pending');assert.match(query.sql,/createdAt"::timestamp DESC/);
   assert.equal(result.requests[0]?.payment,null);assert.equal(result.requests[0]?.consultation,null);
   assert.ok(f.calls.every(c=>! /INSERT|UPDATE|DELETE/.test(c.sql)));
+});
+test('appointment runtime reads stored virtual payment status with checkout disabled', async () => {
+  const { actor, pool, row } = fixture();
+  const integrationsPool = {
+    async query(sql: string, values: unknown[]) {
+      assert.match(sql, /^SELECT .* FROM payments WHERE /);
+      assert.deepEqual(values, [row.id]);
+      return { rows: [{
+        appointmentId: row.id, billingLineageId: row.billingLineageId, associationVersion: row.associationVersion,
+        patientAuthId: row.patientAuthId, doctorAuthId: row.doctorAuthId,
+        paymentProvider: 'paymongo', status: 'pending', amount: '400.00',
+        checkoutUrl: 'https://checkout.paymongo.com/fixture', paidAt: null, refundEligible: null,
+      }] };
+    },
+  } as unknown as Pool;
+  const runtime = appointmentRuntime({ corePool: pool, integrationsPool }, undefined, {
+    VITAL_EDA_ENABLED: 'true',
+    VITAL_EDA_APPOINTMENT_ENABLED: 'true',
+    VITAL_EDA_PAYMENT_ENABLED: 'false',
+  });
+  assert.ok(runtime?.reads);
+  const result = await runtime.reads.list({ ...actor, role: 'patient', scopes: ['appointments.read'] });
+  assert.deepEqual(result.appointments[0]?.payment, {
+    paymentProvider: 'paymongo', status: 'pending', amount: '400.00', checkoutUrl: null,
+    paidAt: null, refundEligible: null,
+  });
 });
 test('appointment reads reject invalid page sizes dates and stale payment associations',async()=>{
   const f=fixture();await assert.rejects(f.reads.listRequests(f.actor,{limit:51}));
