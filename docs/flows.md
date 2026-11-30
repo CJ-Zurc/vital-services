@@ -41,3 +41,6 @@ See [EHR lifecycle integration](ehr-lifecycle-integration.md) for the new scoped
 \n\nSee [capstone dashboard and portal refinements](capstone-dashboard-experience.md) for interval-aware reporting, Dashboard tabs, code replacement, loading states, and verification limits.\n
 
 See [Maya Checkout sandbox migration and lead-developer setup](maya-checkout-migration.md) for the new provider contract, webhook trust boundary, additive migration and rollout configuration.
+
+
+See [RTP scheduling, access and loading corrections](rtp-scheduling-portal.md) for SCH-05/SCH-10, the paired Auth fixes and verification limits.
