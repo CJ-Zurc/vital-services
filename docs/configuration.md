@@ -46,3 +46,6 @@ See [doctor profiles, criterion ratings and directory pagination](doctor-profile
 
 
 See [EHR lifecycle integration](ehr-lifecycle-integration.md) for the new scoped routes, Core migration, worker delivery/recovery, signing/key configuration and paired rollout.
+
+
+See [Maya Checkout sandbox migration and lead-developer setup](maya-checkout-migration.md) for the new provider contract, webhook trust boundary, additive migration and rollout configuration.

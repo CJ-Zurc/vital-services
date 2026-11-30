@@ -7,10 +7,11 @@ import { appendSqlOutbox, type OutboxInput } from "../../infrastructure/outbox.j
 export type PaymentStatus = "unpaid" | "pending" | "paid" | "failed" | "refund_pending" | "refunded" | "refund_failed" | "non_refundable";
 export type OperationStatus = "pending" | "completed" | "failed" | "unknown";
 export interface PaymentRow {
+  providerPaymentId?:string|null; currentCheckoutOperationId?:string|null;
   providerOriginAppointmentId?: string | null;
   id: string; appointmentId: string; billingLineageId: string; associationVersion: number; appointmentVersion: number;
   patientAuthId: string; doctorAuthId: string; amountCentavos: number; amount: string; currency: "PHP";
-  paymentProvider: "paymongo"; providerMode: "sandbox"; version: number; status: PaymentStatus;
+  paymentProvider: "paymongo"|"maya"; providerMode: "sandbox"; version: number; status: PaymentStatus;
   checkoutSessionId: string | null; checkoutUrl: string | null; paymentIntentId: string | null; paymongoPaymentId: string | null;
   checkoutState: string | null; refundId: string | null; refundReason: string | null; refundEligible: boolean | null;
   paidAt: string | null; verifiedAt: string | null; failedAt: string | null; refundRequestedAt: string | null; refundedAt: string | null;
@@ -46,8 +47,8 @@ export interface PaymentStore {
   transaction<T>(lineage: string, execute: (tx: PaymentTx) => Promise<T>): Promise<T>;
   byAppointment(id: string): Promise<PaymentRow | null>;
   byId(id: string): Promise<PaymentRow | null>;
-  due(now: string, limit: number): Promise<PaymentRow[]>;
-  expiredOperations(now: string, limit: number): Promise<PaymentOperationRow[]>;
+  due(now: string, limit: number, provider?:string): Promise<PaymentRow[]>;
+  expiredOperations(now: string, limit: number, provider?:string): Promise<PaymentOperationRow[]>;
   reviews(limit: number): Promise<PaymentRow[]>;
   operationsForPayment(id: string): Promise<PaymentOperationRow[]>;
 }
@@ -65,7 +66,7 @@ function normalize<T>(raw: Record<string, unknown> | undefined): T | null {
   }
   return row as T;
 }
-const paymentColumns = ["appointmentId", "billingLineageId", "associationVersion", "appointmentVersion", "patientAuthId", "doctorAuthId",
+const paymentColumns = ["providerPaymentId", "currentCheckoutOperationId","appointmentId", "billingLineageId", "associationVersion", "appointmentVersion", "patientAuthId", "doctorAuthId",
   "providerOriginAppointmentId",
   "amountCentavos", "amount", "currency", "paymentProvider", "providerMode", "version", "status", "checkoutSessionId", "checkoutUrl",
   "paymentIntentId", "paymongoPaymentId", "checkoutState", "refundId", "refundReason", "refundEligible", "paidAt", "verifiedAt", "failedAt",
@@ -178,19 +179,19 @@ export function createPaymentStore(pool: Pool): PaymentStore {
     transaction: (lineage, execute) => paymentTransaction(pool, lineage, client => execute(postgresTx(client))),
     byAppointment: async id => (await read(`SELECT * FROM payments WHERE "appointmentId"=$1`, [id]))[0] ?? null,
     byId: async id => (await read(`SELECT * FROM payments WHERE id=$1`, [id]))[0] ?? null,
-    due: (now, limit) => read(`SELECT * FROM payments WHERE "providerMode"='sandbox' AND "reviewCode" IS DISTINCT FROM 'RECONCILIATION_EXHAUSTED'
-      AND "nextReconcileAt"<=$1
+    due: (now, limit, provider) => read(`SELECT * FROM payments WHERE "providerMode"='sandbox' AND "reviewCode" IS DISTINCT FROM 'RECONCILIATION_EXHAUSTED'
+      AND ($3::text IS NULL OR "paymentProvider"::text=$3) AND "nextReconcileAt"<=$1
       AND ("reconcileLeaseUntil" IS NULL OR "reconcileLeaseUntil"<=$1)
       AND NOT EXISTS (SELECT 1 FROM payment_association_holds h WHERE h."billingLineageId"=payments."billingLineageId" AND h.state='prepared')
-      ORDER BY "nextReconcileAt",id LIMIT $2`, [now, limit]),
-    async expiredOperations(now, limit) {
+      ORDER BY "nextReconcileAt",id LIMIT $2`, [now, limit,provider??null]),
+    async expiredOperations(now, limit, provider) {
       const result = await pool.query(`SELECT * FROM payment_operations WHERE status='pending' AND "executionStartedAt" IS NOT NULL
-        AND "leaseUntil"<=$1 ORDER BY "leaseUntil",id LIMIT $2`, [now, limit]);
+        AND "leaseUntil"<=$1 AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM payments p WHERE p.id=payment_operations."paymentId" AND p."paymentProvider"::text=$3)) ORDER BY "leaseUntil",id LIMIT $2`, [now, limit,provider??null]);
       return result.rows.map(row => normalize<PaymentOperationRow>(row)!);
     },
     reviews: limit => read(`SELECT * FROM payments WHERE "reviewRequired"=true ORDER BY "updatedAt",id LIMIT $1`, [limit]),
     async operationsForPayment(id) {
-      const result = await pool.query(`SELECT * FROM payment_operations WHERE "paymentId"=$1 ORDER BY "createdAt",id LIMIT 100`, [id]);
+      const result = await pool.query(`SELECT * FROM payment_operations WHERE "paymentId"=$1 ORDER BY "createdAt" DESC,id DESC LIMIT 100`, [id]);
       return result.rows.map(row => normalize<PaymentOperationRow>(row)!);
     },
   };

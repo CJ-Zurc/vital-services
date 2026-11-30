@@ -49,3 +49,6 @@ See [EHR lifecycle integration](ehr-lifecycle-integration.md) for the new scoped
 See [portal loading, complaints and session dialogs](portal-loading-modals.md) for the required patient complaint, retired doctor edits/brief approvals, and paired portal release.
 
 See [credential, checkout and schedule recovery](credentials-checkout-schedule.md).
+
+
+See [Maya Checkout sandbox migration and lead-developer setup](maya-checkout-migration.md) for the new provider contract, webhook trust boundary, additive migration and rollout configuration.

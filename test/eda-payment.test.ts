@@ -45,7 +45,7 @@ function fixture() {
     const id = randomUUID(); intents.set(id, { id, kind, ...context, ...extra }); return id;
   };
   return { store, context, module, provider, billing, actor, admin, metadata, paid, intent,
-    writes: () => writes, reads: () => reads, advance: (ms = 61000) => { clock += ms; },
+    now:()=>clock, writes: () => writes, reads: () => reads, advance: (ms = 61000) => { clock += ms; },
     revoke: () => { adminValid = false; }, observation: () => observation, setObservation: (value: Partial<CheckoutObservation>) => { observation = { ...observation, ...value }; },
     setRefund: (value: Partial<RefundObservation>) => { refund = { ...refund, ...value }; } };
 }
@@ -402,4 +402,91 @@ test('worker recovers an interrupted execution marker with its original provider
  await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());
  const op=[...f.store.operations.values()][0]!;op.status='pending';op.leaseOwner=randomUUID();op.leaseUntil=new Date(0).toISOString();
  f.advance();await f.module.workerTick();f.advance();await f.module.workerTick();assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);
+});
+
+
+function mayaFixture(){
+ const f=fixture();let post=0,gets=0,rrn='';const session=randomUUID();let status:'pending'|'paid'|'failed'='pending';
+ const observation=()=>({checkoutSessionId:session,checkoutUrl:null,paymentIntentId:null,paymentId:status==='paid'?session:null,status,checkoutState:status==='failed'?'expired' as const:'active' as const,amountCentavos:f.context.amountCentavos,currency:'PHP' as const,paidAt:status==='paid'?new Date(f.now()).toISOString():null,livemode:false as const,appointmentId:null,billingLineageId:null,referenceNumber:rrn});
+ const provider:PaymentProvider={kind:'maya',checkoutContext:'maya-context',async createCheckout(i){post++;rrn=i.operationId;return{...observation(),appointmentId:i.appointmentId,billingLineageId:i.billingLineageId,checkoutUrl:'https://payments-web-sandbox.paymaya.com/a'};},async retrieveCheckout(){gets++;return observation();},async retrieveByReference(){gets++;return observation();},async expireCheckout(){status='failed';return observation();},async createRefund(){throw new Error('must not refund');},async retrieveRefund(){throw new Error('must not refund');}};
+ const module=createPaymentModule({store:f.store,billing:f.billing,provider,appOrigin:'https://vital.test',enabled:true,clock:f.now});return{...f,module,provider,paid:()=>{status='paid';},expire:()=>{status='failed';},posts:()=>post,gets:()=>gets};
+}
+test('Maya pending checkout, verified confirmation, receipt identity and duplicate commands',async()=>{
+ const f=mayaFixture(),command=f.metadata();const first=await f.module.checkout(f.actor(),f.context.appointmentId,command);assert.equal(first.payment?.paymentProvider,'maya');assert.equal(first.payment?.paidAt,null);
+ assert.deepEqual(await f.module.checkout(f.actor(),f.context.appointmentId,command),first);assert.equal(f.posts(),1);
+ f.paid();f.advance();const confirmed=await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());assert.equal(confirmed.payment?.status,'paid');assert.ok(confirmed.payment?.providerPaymentId);assert.equal(confirmed.payment?.paymongoPaymentId,null);
+ f.context.status='cancelled';f.context.payable=false;const value=await f.module.applyAppointmentIntent(f.intent('refund',{reasonCode:'doctor_cancelled',cancelledAt:new Date(f.now())}),randomUUID());assert.equal(value.payment?.status,'refund_pending');assert.equal(value.payment?.refundedAt,null);
+});
+test('Maya lost checkout response is recovered by reference without another creation',async()=>{
+ const f=mayaFixture(),create=f.provider.createCheckout;f.provider.createCheckout=async i=>{await create(i);throw new ProviderError('MAYA_TIMEOUT',false);};
+ await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());f.advance();f.paid();
+ const results=await Promise.all([f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata()),f.module.workerTick()]);assert.equal(f.posts(),1);assert.equal((await f.store.byAppointment(f.context.appointmentId))?.status,'paid');assert.ok(results.length);
+});
+test('Maya explicit retry after verified expiry creates a distinct retained attempt',async()=>{
+ const f=mayaFixture();await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());f.expire();f.advance();await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());
+ const old=[...f.store.operations.values()][0]!.id;await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());assert.equal(f.posts(),2);assert.equal(f.store.operations.size,2);assert.notEqual((await f.store.byAppointment(f.context.appointmentId))?.currentCheckoutOperationId,old);
+});
+
+test("Maya definitive rejection is replayable and a new command can start one replacement attempt", async () => {
+  const f = mayaFixture();
+  const createCheckout = f.provider.createCheckout;
+  let rejections = 0;
+  f.provider.createCheckout = async () => {
+    rejections += 1;
+    throw new ProviderError("MAYA_HTTP_401", true);
+  };
+  const command = f.metadata();
+  const first = await f.module.checkout(f.actor(), f.context.appointmentId, command);
+  assert.equal(first.operationStatus, "failed");
+  assert.equal(first.payment?.status, "failed");
+  assert.equal(first.payment?.reviewRequired, false);
+  assert.deepEqual(await f.module.checkout(f.actor(), f.context.appointmentId, command), first);
+  const refreshed = await f.module.reconcile(f.actor("payments.reconcile"), f.context.appointmentId, f.metadata());
+  assert.equal(refreshed.operationStatus, "failed");
+  assert.equal(refreshed.operationId, first.operationId);
+  assert.equal(rejections, 1);
+
+  f.provider.createCheckout = createCheckout;
+  const results = await Promise.all([f.metadata(), f.metadata()].map(metadata =>
+    f.module.checkout(f.actor(), f.context.appointmentId, metadata)));
+  assert.equal(f.posts(), 1);
+  assert.equal(f.store.operations.size, 2);
+  assert.equal([...f.store.operations.values()].find(op => op.id === first.operationId)?.status, "failed");
+  assert.ok(results.some(value => value.payment?.checkoutUrl));
+});
+test("Maya selection preserves PayMongo uncertainty through cancellation and starts only on a new lineage", async () => {
+  const f = mayaFixture();
+  const legacy = createPaymentModule({ store: f.store, billing: f.billing,
+    provider: { ...f.provider, kind: "paymongo", async createCheckout() { throw new ProviderError("PAYMONGO_TIMEOUT", false); } },
+    appOrigin: "https://vital.test", enabled: true, clock: f.now });
+  const command = f.metadata();
+  const originalAppointment = f.context.appointmentId;
+  const outcome = await legacy.checkout(f.actor(), originalAppointment, command);
+  assert.equal(outcome.operationStatus, "unknown");
+  const original = structuredClone(await f.store.byAppointment(originalAppointment));
+  for (const metadata of [command, f.metadata()]) {
+    await assert.rejects(f.module.checkout(f.actor(), originalAppointment, metadata), { code: "PAYMENT_LEGACY_PROVIDER_REBOOK_REQUIRED" });
+  }
+  f.context.status = "cancelled";
+  f.context.payable = false;
+  await f.module.applyAppointmentIntent(f.intent("expire"), randomUUID());
+  assert.deepEqual(await f.store.byAppointment(originalAppointment), original);
+  // Model a new Core booking after the operator has separately verified the PayMongo outcome.
+  Object.assign(f.context, { appointmentId: randomUUID(), billingLineageId: randomUUID(), intentId: randomUUID(), status: "approved", payable: true });
+  assert.equal((await f.module.checkout(f.actor(), f.context.appointmentId, f.metadata())).payment?.paymentProvider, "maya");
+  assert.equal(f.posts(), 1);
+  assert.deepEqual(await f.store.byAppointment(originalAppointment), original);
+});
+
+
+test('Maya verification mismatches cannot mark an appointment paid',async()=>{
+ for(const changed of [{amountCentavos:1},{referenceNumber:randomUUID()},{currency:'USD'}]){
+  const f=mayaFixture();await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());f.paid();const retrieve=f.provider.retrieveCheckout;f.provider.retrieveCheckout=async id=>({...await retrieve(id),...changed}) as CheckoutObservation;f.advance();assert.equal((await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata())).operationStatus,'unknown');assert.equal((await f.store.byAppointment(f.context.appointmentId))?.paidAt,null);
+ }
+});
+
+
+test('Maya paid history cannot be reset by checkout when attempt linkage is absent',async()=>{
+ const f=mayaFixture();await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());f.paid();f.advance();await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());const row=[...f.store.payments.values()][0]!;row.currentCheckoutOperationId=null;const before=structuredClone(row);
+ const value=await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());assert.equal(value.payment?.status,'paid');assert.equal(f.posts(),1);assert.deepEqual([...f.store.payments.values()][0],before);
 });

@@ -166,5 +166,11 @@ started=true
 "${compose[@]}" up -d --wait --wait-timeout 120 postgres rabbitmq
 "${compose[@]}" run --rm --no-deps api migrate
 "${compose[@]}" exec -T postgres sh /etc/eda/postgres/grants.sh
+if [[ "${EDA_DATABASE_SUFFIX:-}" != "_test" ]]; then
+  echo 'Maya upgrade fixture requires the isolated test database' >&2
+  exit 1
+fi
+bash test/helpers/maya-upgrade-fixture.sh |
+  "${compose[@]}" exec -T postgres psql -X -v ON_ERROR_STOP=1 -U eda_bootstrap -d vital_integrations_test
 "${compose[@]}" run --rm --no-deps api test
 echo 'Real isolated PostgreSQL/RabbitMQ integration tests completed successfully.'

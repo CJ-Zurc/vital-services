@@ -51,10 +51,10 @@ export class MemoryPaymentStore implements PaymentStore {
   }
   async byAppointment(id: string) { return structuredClone([...this.payments.values()].find(row => row.appointmentId === id) ?? null); }
   async byId(id: string) { return structuredClone(this.payments.get(id) ?? null); }
-  async due(now: string, limit: number) {
-    return structuredClone([...this.payments.values()].filter(row => row.nextReconcileAt && row.nextReconcileAt <= now && (!row.reconcileLeaseUntil || row.reconcileLeaseUntil <= now)).slice(0, limit));
+  async due(now: string, limit: number, provider?:string) {
+    return structuredClone([...this.payments.values()].filter(row => (!provider||row.paymentProvider===provider)&&row.nextReconcileAt && row.nextReconcileAt <= now && (!row.reconcileLeaseUntil || row.reconcileLeaseUntil <= now)).slice(0, limit));
   }
-  async expiredOperations(now: string, limit: number) { return structuredClone([...this.operations.values()].filter(row => row.status === "pending" && row.executionStartedAt && row.leaseUntil && row.leaseUntil <= now).slice(0, limit)); }
+  async expiredOperations(now: string, limit: number, provider?:string) { return structuredClone([...this.operations.values()].filter(row => (!provider||this.payments.get(row.paymentId)?.paymentProvider===provider)&&row.status === "pending" && row.executionStartedAt && row.leaseUntil && row.leaseUntil <= now).slice(0, limit)); }
   async reviews(limit: number) { return structuredClone([...this.payments.values()].filter(row => row.reviewRequired).slice(0, limit)); }
   async operationsForPayment(id: string) { return structuredClone([...this.operations.values()].filter(row => row.paymentId === id)); }
 }

@@ -218,6 +218,11 @@
       "model": "IntegrationSyncJob",
       "database": "replaced",
       "replacement": "Core outbox + Integrations delivery ledger"
+    },
+    {
+      "model": "MayaWebhookNotification",
+      "database": "integrations",
+      "removedRelationsOrFields": []
     }
   ]
 }

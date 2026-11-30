@@ -18,7 +18,7 @@ test("collections use provider identifiers and event dates, preserve negative ne
  const pool={query:async(q:string,a:unknown[])=>{sql=q;args=a;return{rows:[{date:"2026-11-01",collected:"0",refunded:"12345"},{date:"2026-11-02",collected:"10001",refunded:"0"}]};}} as unknown as Pool;
  const read=createCollectionsRead(pool,{admin:async()=>{authorized++;},patient:async()=>""}),result=await read(actor("completion.admin.collections"),range);
  assert.equal(result.totals.collectedCentavos,10001);assert.equal(result.totals.refundedCentavos,12345);assert.equal(result.totals.netCentavos,-2344);assert.equal(result.series.length,6);assert.equal(result.series.at(-1)?.collectedCentavos,0);assert.equal(authorized,2);
- assert.match(sql,/DISTINCT ON \("paymongoPaymentId"\)/);assert.match(sql,/DISTINCT ON \("refundId"\)/);assert.match(sql,/TRACE external refund confirmed/);assert.match(sql,/"verifiedAt" IS NOT NULL/);assert.match(sql,/"providerMode"='sandbox'/);assert.deepEqual(args.slice(0,2),reportBounds(range));
+ assert.match(sql,/DISTINCT ON \("paymentProvider",COALESCE\("providerPaymentId","paymongoPaymentId"\)\)/);assert.match(sql,/DISTINCT ON \("paymentProvider","refundId"\)/);assert.match(sql,/TRACE external refund confirmed/);assert.match(sql,/"verifiedAt" IS NOT NULL/);assert.match(sql,/"providerMode"='sandbox'/);assert.deepEqual(args.slice(0,2),reportBounds(range));
  await assert.rejects(()=>read({...actor("completion.admin.collections"),role:"patient"},range),{status:403});
 });
 test("appointment reports average valid criterion reviews and group completed visits globally",async()=>{
