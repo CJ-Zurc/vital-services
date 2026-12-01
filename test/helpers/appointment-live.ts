@@ -24,6 +24,17 @@ import { fixture,type Context } from "./payment-live.js";
 const command=()=>({operationId:randomUUID(),requestHash:"a".repeat(64)});
 function day(days:number){return new Date(Date.now()+days*86400000).toISOString().slice(0,10);}
 export async function appointmentLiveScenarios(t:TestContext,context:Context){
+  await t.test('F2F-07 PostgreSQL commits an overdue No-Show once with no billing intent',()=>fixture(context,async f=>{
+    await context.core.query(`UPDATE appointments SET "consultationType"='in_person',status='confirmed',"scheduledAt"=NOW()-INTERVAL '2 hours',"proposedEndAt"=NOW()-INTERVAL '1 hour' WHERE id=$1`,[f.appointmentId]);
+    const row=await readAppointment(context.core,f.appointmentId),module=createAppointmentModule(context.core);
+    const actor:Actor={...f.actor,role:'doctor',authId:f.doctorAuthId,resource:f.appointmentId,scopes:['appointments.no-show']};
+    const meta=command(),input={expectedVersion:row.version};
+    const result=await module.noShow(actor,f.appointmentId,meta,input);
+    assert.equal(result.status,'no_show');assert.deepEqual(await module.noShow(actor,f.appointmentId,meta,input),result);
+    assert.equal((await readAppointment(context.core,f.appointmentId)).status,'no_show');
+    assert.equal((await context.core.query(`SELECT COUNT(*)::int AS n FROM appointment_logs WHERE "appointmentId"=$1 AND "toStatus"='no_show'`,[f.appointmentId])).rows[0].n,1);
+    assert.equal((await context.core.query('SELECT id FROM appointment_billing_intents WHERE "appointmentId"=$1',[f.appointmentId])).rowCount,0);
+  }));
   await t.test("EDA Appointment real PostgreSQL serializes overlapping calendar writers",()=>fixture(context,async f=>{
     await context.core.query(`UPDATE vital_doctors SET specialty='Verified fixture department',"availabilityType"='virtual' WHERE "userId"=$1`,[f.doctorId]);
     const module=createAppointmentModule(context.core);

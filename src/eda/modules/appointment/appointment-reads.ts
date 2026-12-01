@@ -1,10 +1,11 @@
+import {directoryGeneration as patientDirectoryGeneration} from '../profile/patient-directory.js';
 import {directoryGeneration} from '../profile/doctor-directory.js';
 import { patientDoctorRatings } from './patient-ratings.js';
 import { isDeepStrictEqual } from 'node:util';
 import { appointmentPayloadCrypto } from './access-crypto.js';
 import { restrictedBrief } from './appointment-summary.js';
 import type { IntakePayload,Concept } from '../intelligence/contracts.js';
-import { knownReviewIdentities,appointmentAccessState } from './appointment-access.js';
+import { appointmentAccessState } from './appointment-access.js';
 import { reviewIntake,reviewText } from './review-sanitizer.js';
 import type { Pool } from 'pg';
 import { readDoctorDashboard } from './doctor-dashboard.js';
@@ -17,7 +18,7 @@ import type { VideoRuntime } from '../video/runtime.js';
 import { prepareReadPage, readCollectionPage, readPageInput, collectReadPages } from '../../infrastructure/read-pages.js';
 
 const states = ['pending','approved','confirmed','pending_patient_confirmation','pending_payment_verification','rejected','rescheduled','cancelled','completed','no_show','in_review','invalid'] as const;
-const filters = z.object({status:z.enum([...states,'all','expired']).optional(),dateFrom:dateOnly.optional(),dateTo:dateOnly.optional(),...readPageInput}).strict()
+const filters = z.object({status:z.enum([...states,'all','expired']).optional(),dateFrom:dateOnly.optional(),dateTo:dateOnly.optional(),q:z.string().trim().max(160).optional(),view:z.enum(['all','logs','active']).optional(),appointmentId:z.uuid().optional(),overlap:z.enum(['true','false']).optional(),...readPageInput,limit:z.coerce.number().int().min(1).max(50).default(20)}).strict()
   .refine(x=>!x.dateFrom||!x.dateTo||x.dateFrom<=x.dateTo);
 const active = ['pending','approved','confirmed','pending_patient_confirmation'];
 const label = (type:string) => type==='both'?'Virtual or In-Person':type==='in_person'?'In-Person':'Virtual';
@@ -79,14 +80,14 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
     return row!.revision;
   }
   async function slots(actor:Actor,doctorId:string,input:unknown={},publicView=false) {
-    const query=paging.parse(input),page=prepareReadPage(actor,'schedules:'+doctorId,{publicView},query,clock),revision=await calendarRevision(doctorId);
+    const query=z.object({...readPageInput,dateFrom:dateOnly.optional(),dateTo:dateOnly.optional()}).strict().refine(v=>!v.dateFrom||!v.dateTo||v.dateFrom<=v.dateTo).parse(input),page=prepareReadPage(actor,'schedules:'+doctorId,{publicView,dateFrom:query.dateFrom??null,dateTo:query.dateTo??null},query,clock),revision=await calendarRevision(doctorId);
     const result=await readCollectionPage<SlotRow>(pool,page,{sql:`SELECT s.id,s.version,s."slotDate"::text,s."startTime"::text,s."endTime"::text,s."consultationType",s."isPublished",
       '[]'::jsonb AS appointments,
       (SELECT COUNT(*)::int FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status IN ('approved','confirmed')) AS "bookedCount",
       (SELECT COUNT(*)::int FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status='pending') AS "pendingCount",
       $3::text AS "calendarRevision"
-      FROM schedules s WHERE s."doctorId"=$1 AND (NOT $4::boolean OR s."isPublished" OR EXISTS(SELECT 1 FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status::text=ANY($2::text[])))`,
-      values:[doctorId,publicView?['approved','confirmed']:active,revision,publicView],
+      FROM schedules s WHERE s."doctorId"=$1 AND (NOT $4::boolean OR s."isPublished" OR EXISTS(SELECT 1 FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status::text=ANY($2::text[]))) AND ($5::date IS NULL OR s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END > $5::date) AND ($6::date IS NULL OR s."slotDate"<$6::date+1)`,
+      values:[doctorId,publicView?['approved','confirmed']:active,revision,publicView,query.dateFrom??null,query.dateTo??null],
       order:[{key:'slotDate',direction:'ASC',cast:'date'},{key:'startTime',direction:'ASC',cast:'time'},{key:'id',direction:'ASC',cast:'text'}]});
     if(await calendarRevision(doctorId)!==revision)throw new DomainError(409,'APPOINTMENT_READ_SNAPSHOT_CHANGED','Calendar changed during composition.');
     return {items:result.items.map(slot=>serializeReadSlot(slot,page.at,publicView)),meta:{...result.meta,calendarRevision:revision}};
@@ -104,8 +105,9 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
     requireScope(actor,dashboard?'appointments.dashboard.read':requests?'appointments.requests.read':'appointments.read',actor.authId);
     const member=await membership(pool,actor,requests?'doctor':actor.role);
     const filter=filters.parse(input);
-    const page=prepareReadPage(actor,requests?'appointment-requests':dashboard?'doctor-dashboard-cards':'appointments',
-      {status:requests?'pending':filter.status??'all',dateFrom:filter.dateFrom??null,dateTo:filter.dateTo??null,ids:ids??null},filter,clock);
+    if(filter.q)await patientDirectoryGeneration(pool);
+    const page=prepareReadPage(actor,requests?'appointment-requests':dashboard?'doctor-dashboard-cards':actor.role==='doctor'&&filter.view?'doctor-appointment-pages':'appointments',
+      {status:requests?'pending':filter.status??'all',dateFrom:filter.dateFrom??null,dateTo:filter.dateTo??null,ids:ids??null,q:filter.q??null,view:filter.view??null,appointmentId:filter.appointmentId??null,overlap:filter.overlap??null},filter,clock);
     const expiring=filter.status==='expired'?` AND a.status IN ('pending','approved','confirmed','pending_patient_confirmation')
       AND COALESCE((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila',
         a."proposedEndAt" AT TIME ZONE 'UTC',a."scheduledAt" AT TIME ZONE 'UTC')<=$6::timestamptz`:'';
@@ -139,12 +141,15 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       LEFT JOIN consultations c ON c."appointmentId"=a.id
       LEFT JOIN appointment_disputes ad ON ad."appointmentId"=a.id
       WHERE a."${actor.role==='patient'?'patientId':'doctorId'}"=$1
-      AND ($2::text IS NULL OR a.status::text=$2) AND ($3::timestamp IS NULL OR a."scheduledAt">=$3)
+      AND ($2::text IS NULL OR a.status::text=$2) AND ($3::timestamp IS NULL OR a."scheduledAt">=$3 OR $10::boolean AND COALESCE(((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'UTC',a."proposedEndAt",a."scheduledAt")>$3)
       AND ($4::timestamp IS NULL OR a."scheduledAt"<$4)
       AND ($5::text[] IS NULL OR a.id=ANY($5::text[]))
-      AND $6::timestamptz IS NOT NULL`+expiring,
+      AND $6::timestamptz IS NOT NULL
+      AND ($7::text IS NULL OR POSITION(lower($7) IN lower(a.id))>0 OR POSITION(lower($7) IN lower(pc."chiefComplaint"))>0 OR POSITION(lower($7) IN lower(a.status::text))>0 OR EXISTS(SELECT 1 FROM patient_directory_entries de WHERE de.generation=(SELECT generation FROM patient_directory_state WHERE id=1) AND de."patientId"=a."patientId" AND POSITION(lower($7) IN lower(de.name))>0))
+      AND ($8::text IS NULL OR $8='all' OR $8='logs' AND a.status IN ('completed','no_show','cancelled','rejected','rescheduled') OR $8='active' AND a.status IN ('approved','confirmed'))
+      AND ($9::text IS NULL OR a.id=$9)`+expiring,
       values:[member.userId,requests?'pending':filter.status&& !['all','expired'].includes(filter.status)?filter.status:null,
-        filter.dateFrom?new Date(filter.dateFrom+'T00:00:00+08:00'):null,filter.dateTo?new Date(new Date(filter.dateTo+'T00:00:00+08:00').getTime()+86400000):null,ids??null,new Date(page.at)],
+        filter.dateFrom?new Date(filter.dateFrom+'T00:00:00+08:00'):null,filter.dateTo?new Date(new Date(filter.dateTo+'T00:00:00+08:00').getTime()+86400000):null,ids??null,new Date(page.at),filter.q??null,filter.view??null,filter.appointmentId??null,filter.overlap==='true'],
       order:requests?[{key:'createdAt',direction:'DESC',cast:'timestamp'},{key:'id',direction:'ASC',cast:'text'}]:
         [{key:'updatedAt',direction:'DESC',cast:'timestamp'},{key:'createdAt',direction:'DESC',cast:'timestamp'},{key:'id',direction:'ASC',cast:'text'}]});
     const selected=pageResult.items;
@@ -170,7 +175,7 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       const schedule=(r:CalendarFields)=>r.slotDate?{slotDate:r.slotDate,startTime:r.startTime!.slice(0,5),endTime:r.endTime!.slice(0,5)}:null;
       const relation=(r:RelatedRow)=>({id:r.id,status:r.status,scheduledAt:r.scheduledAt,proposedEndAt:r.proposedEndAt,updatedAt:r.updatedAt,cancellationReason:r.cancellationReason,scheduleSlot:schedule(r),statusLogs:r.statusLogs});
       const access=await appointmentAccessState(pool,row,page.at);
-      const knownIdentities=await knownReviewIdentities(pool,row.id);
+      const knownIdentities:string[]=[];
       const restricted=actor.role==='doctor'&&!access.identityUnlocked;
       relationshipVisibility.set(row.id,!restricted);
       const noIntake=restricted&&['locked','historical_only'].includes(access.state);
@@ -180,7 +185,7 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       const ehrState=process.env.VITAL_EHR_LIFECYCLE_ENABLED==='true'&&row.consultationType==='virtual'
         ?(await pool.query('SELECT l.state,l."diagnosisId",l."lastError",l."syncedAt",(SELECT w."ehrFollowUpId" FROM appointment_workflows w WHERE w."targetAppointmentId"=a.id AND w.kind=\'follow-up\' AND w.state=\'committed\' ORDER BY w."createdAt" DESC LIMIT 1) AS "followUpId" FROM appointments a LEFT JOIN appointment_ehr_lifecycle l ON l."appointmentId"=a.id WHERE a.id=$1',[row.id])).rows[0]:null;
       result.push({...((process.env.VITAL_EHR_LIFECYCLE_ENABLED==='true'&&row.consultationType==='virtual')?{ehrLifecycle:{canEditFinalDiagnosis:actor.role==='doctor'&&access.identityUnlocked&&row.status==='confirmed'&&!row.paperworkLockedAt&&!row.doctorConfirmedAt&&!row.reviewHold,canCreateVirtualFollowUp:actor.role==='doctor'&&row.status==='completed'&&ehrState?.state==='synced',followUpId:restricted?null:ehrState?.followUpId??null,state:ehrState?.state??'not_ready',diagnosisReady:!!ehrState?.diagnosisId,lastError:ehrState?.lastError??null,syncedAt:ehrState?.syncedAt??null}}:{}),access,id:row.id,version:row.version,patientId:restricted?null:row.patientId,doctorId:row.doctorId,patientAuthId:restricted?null:row.patientAuthId,doctorAuthId:row.doctorAuthId,
-        specialty:row.specialty,status:row.status,consultationType:row.consultationType,scheduleSlotId:row.scheduleSlotId,
+        canViewPatientName:true,patientNameAuthId:row.patientAuthId,specialty:row.specialty,status:row.status,consultationType:row.consultationType,scheduleSlotId:row.scheduleSlotId,
         scheduleSlot:schedule(row),sourceAppointmentId:row.sourceAppointmentId,appointmentKind:row.appointmentKind,followUpOfAppointmentId:row.followUpOfAppointmentId,
         patientRescheduleCount:row.patientRescheduleCount,doctorRescheduleCount:row.doctorRescheduleCount,cancellationReason:restricted?reviewText(row.cancellationReason,knownIdentities).text:row.cancellationReason,rejectionReason:restricted?reviewText(row.rejectionReason,knownIdentities).text:row.rejectionReason,
         ehrCaseId:restricted?null:row.ehrCaseId,scheduledAt:row.scheduledAt,proposedEndAt:row.proposedEndAt,createdAt:row.createdAt,updatedAt:row.updatedAt,

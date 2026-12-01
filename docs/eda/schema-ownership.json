@@ -223,6 +223,16 @@
       "model": "MayaWebhookNotification",
       "database": "integrations",
       "removedRelationsOrFields": []
+    },
+    {
+      "model": "PatientDirectoryState",
+      "database": "core",
+      "removedRelationsOrFields": []
+    },
+    {
+      "model": "PatientDirectoryEntry",
+      "database": "core",
+      "removedRelationsOrFields": []
     }
   ]
 }

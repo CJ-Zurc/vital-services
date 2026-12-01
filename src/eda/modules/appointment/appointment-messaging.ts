@@ -4,7 +4,7 @@ import { DomainError } from '../../contracts/actor.js';
 import { appointmentOwn, lockAppointment, membership, readAppointment } from './appointment.js';
 
 export type MessagingAppointment = {
-  id: string; patientId: string; doctorId: string; status: string; completedAt: Date | null;
+  consultationType?: 'virtual'|'in_person'; id: string; patientId: string; doctorId: string; status: string; completedAt: Date | null;
   appointmentKind: string; followUpOfAppointmentId: string | null; sourceAppointmentId: string | null;
   scheduledAt: Date; proposedEndAt: Date | null; slotEndsAt: Date | null;
   statusLogs: { fromStatus: string | null; toStatus: string; changedAt: Date }[];
@@ -102,11 +102,11 @@ export async function messagingAppointment(tx: PoolClient, actor: Actor, id: str
   return { row, seed, chain, processing };
 }
 
-export type MessagingListAppointment = { id: string; patientId: string; doctorId: string; billingLineageId: string; status: string; scheduledAt: Date; counterpartAuthId: string; specialty: string | null };
+export type MessagingListAppointment = { consultationType?:'virtual'|'in_person'; id: string; patientId: string; doctorId: string; billingLineageId: string; status: string; scheduledAt: Date; counterpartAuthId: string; specialty: string | null };
 export async function listMessagingAppointments(tx: PoolClient, actor: Actor, boundary: { at: Date; id: string } | null, requested?: string) {
   const member = await membership(tx, actor);
   const roleColumn = actor.role === 'patient' ? 'patientId' : 'doctorId';
-  const select = `SELECT a.id,a."patientId",a."doctorId",a."billingLineageId",a.status,a."scheduledAt",
+  const select = `SELECT a.id,a."consultationType",a."patientId",a."doctorId",a."billingLineageId",a.status,a."scheduledAt",
     ${actor.role === 'patient' ? 'd' : 'p'}."authId" AS "counterpartAuthId",${actor.role === 'patient' ? 'd.specialty' : 'NULL::text'} AS specialty
     FROM appointments a JOIN vital_patients p ON p."userId"=a."patientId" JOIN vital_doctors d ON d."userId"=a."doctorId"
     WHERE a."${roleColumn}"=$1 AND a.status=ANY($2::"AppointmentStatus"[])`;

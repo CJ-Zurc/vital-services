@@ -1,3 +1,5 @@
+> **2026-12-02 identity update:** Assigned doctors see patient names from booking. Six-digit codes still protect clinical records and writes. See [current workflow and rollout](booking-identity-performance-status.md). This supersedes older name-masking statements below.
+
 # Portal consistency and clinical review
 
 Doctor Accept opens `/doctor/dashboard/appointment-request/:appointmentId`. Reading the submitted complaint and structured intake does not accept a request. Confirm acceptance sends the displayed appointment version through the existing approval workflow. Changed versions must be reviewed again. Patient names are masked before consultation-code authorization; clinical language and messages no longer use an English word allowlist. Missing identity masking metadata continues to fail closed. Hospital record access remains code-controlled.
