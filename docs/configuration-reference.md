@@ -446,3 +446,11 @@ This guide describes configuration contracts. It does not certify that your depl
 ## Production exclusions
 
 The ordinary production examples omit E2E_TEST_SUPPORT_ENABLED, E2E_TEST_SUPPORT_KEY, VITAL_AI_SANDBOX_ENABLED and EDA_TEST_ENABLED where previously present. Their test harnesses remain available only through separate isolated configurations. None is needed for ordinary patient or doctor business operations. Keep PayMongo sandbox credentials, manual meeting-link resource configuration and all required security keys. Do not remove mandatory privacy checks to make a workflow pass. Existing private environment files can still contain old overrides: these example edits do not remove values already configured in a deployment.
+
+
+## Xendit Test Checkout
+
+See [Xendit setup and lead handoff](xendit-checkout-migration.md) for the primary
+Cards/GCash test checkout, callback authentication, additive persistence and paired
+rollout. Maya callback admission is retired (410). Existing history is preserved;
+refund automation and live activation remain excluded.

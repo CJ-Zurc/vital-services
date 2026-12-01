@@ -49,3 +49,11 @@ See [EHR lifecycle integration](ehr-lifecycle-integration.md) for the new scoped
 
 
 See [Maya Checkout sandbox migration and lead-developer setup](maya-checkout-migration.md) for the new provider contract, webhook trust boundary, additive migration and rollout configuration.
+
+
+## Xendit Test Checkout
+
+See [Xendit setup and lead handoff](xendit-checkout-migration.md) for the primary
+Cards/GCash test checkout, callback authentication, additive persistence and paired
+rollout. Maya callback admission is retired (410). Existing history is preserved;
+refund automation and live activation remain excluded.

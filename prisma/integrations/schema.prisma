@@ -14,6 +14,7 @@ enum PaymentProvider {
   gcash
   maya
   paymongo
+  xendit
 }
 
 enum PaymentStatus {
@@ -102,6 +103,8 @@ model GoogleMeetGeneration {
 }
 
 model Payment {
+  xenditPaymentRequestId String?
+  xenditCaptureIds String[] @default([])
   providerPaymentId String?
   currentCheckoutOperationId String? @unique(map: "payments_current_checkout_key")
   providerOriginAppointmentId String?
@@ -443,4 +446,21 @@ model MayaWebhookNotification {
   nextAttemptAt DateTime @default(now())
   @@index([processedAt, nextAttemptAt], map: "maya_webhook_due_idx")
   @@map("maya_webhook_notifications")
+}
+
+model XenditWebhookNotification {
+  id String @id
+  event String
+  sessionId String?
+  paymentId String?
+  paymentRequestId String?
+  reference String?
+  receivedAt DateTime @default(now())
+  processedAt DateTime?
+  leaseUntil DateTime?
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  @@index([processedAt, nextAttemptAt], map: "xendit_webhook_due_idx")
+  @@index([reference], map: "xendit_webhook_reference_idx")
+  @@map("xendit_webhook_notifications")
 }

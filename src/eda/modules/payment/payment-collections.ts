@@ -13,12 +13,12 @@ export function createCollectionsRead(pool:Pool,authority?:CompletionPaymentAuth
   // Aggregate immutable provider payment IDs and refund IDs rather than webhook rows.
   const sql=`WITH collected AS (
     SELECT DISTINCT ON ("paymentProvider",COALESCE("providerPaymentId","paymongoPaymentId")) "paymentProvider",COALESCE("providerPaymentId","paymongoPaymentId") AS "providerPaymentId","amountCentavos","paidAt"
-    FROM payments WHERE "paymentProvider" IN ('paymongo','maya') AND "providerMode"='sandbox' AND currency='PHP'
+    FROM payments WHERE "paymentProvider" IN ('paymongo','maya','xendit') AND "providerMode"='sandbox' AND currency='PHP'
      AND COALESCE("providerPaymentId","paymongoPaymentId") IS NOT NULL AND "paidAt" IS NOT NULL AND "verifiedAt" IS NOT NULL AND NOT "reviewRequired"
     ORDER BY "paymentProvider",COALESCE("providerPaymentId","paymongoPaymentId"),id
    ), refunded AS (
     SELECT DISTINCT ON ("paymentProvider","refundId") "paymentProvider","refundId","amountCentavos","refundedAt"
-    FROM payments WHERE "paymentProvider" IN ('paymongo','maya') AND "providerMode"='sandbox' AND currency='PHP'
+    FROM payments WHERE "paymentProvider" IN ('paymongo','maya','xendit') AND "providerMode"='sandbox' AND currency='PHP'
      AND "refundId" IS NOT NULL AND status='refunded' AND "refundedAt" IS NOT NULL AND NOT "reviewRequired"
      AND "refundReason" IS DISTINCT FROM 'TRACE external refund confirmed'
     ORDER BY "paymentProvider","refundId",id

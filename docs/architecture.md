@@ -75,3 +75,11 @@ See [Maya Checkout sandbox migration and lead-developer setup](maya-checkout-mig
 
 
 See [RTP scheduling, access and loading corrections](rtp-scheduling-portal.md) for SCH-05/SCH-10, the paired Auth fixes and verification limits.
+
+
+## Xendit Test Checkout
+
+See [Xendit setup and lead handoff](xendit-checkout-migration.md) for the primary
+Cards/GCash test checkout, callback authentication, additive persistence and paired
+rollout. Maya callback admission is retired (410). Existing history is preserved;
+refund automation and live activation remain excluded.

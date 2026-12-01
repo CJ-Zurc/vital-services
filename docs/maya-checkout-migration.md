@@ -1,3 +1,5 @@
+> Superseded by [Xendit Test Checkout](xendit-checkout-migration.md). This document records the historical Maya integration, not current runtime configuration.
+
 # Maya Checkout Sandbox — Lead Developer Setup and Rollout
 
 ## Status and ownership
