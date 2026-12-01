@@ -8,20 +8,26 @@ import { DomainError } from '../src/eda/contracts/actor.js';
 import { createAppointmentReads, serializeReadSlot } from '../src/eda/modules/appointment/appointment-reads.js';
 import { appointmentRuntime } from '../src/eda/modules/appointment/appointment-runtime.js';
 
-function fixture(withDraft=false){
+function fixture(withDraft=false,withRelationships=false){
   const authId=randomUUID(),userId=randomUUID(),id=randomUUID(),patientAuthId=randomUUID();
   const actor:Actor={authId,role:'doctor',resource:authId,scopes:['appointments.requests.read'],correlationId:randomUUID(),isSuperAdmin:false,serviceId:'vital-web'};
   const row={id,doctorId:userId,patientId:randomUUID(),doctorAuthId:authId,patientAuthId,status:'pending',consultationType:'virtual',version:2,
     scheduledAt:new Date('2026-10-16T01:00:00Z'),proposedEndAt:new Date('2026-10-16T02:00:00Z'),billingLineageId:randomUUID(),associationVersion:1,sourceAppointmentId:null};
   const calls:{sql:string;args:unknown[]}[]=[];let revoked=false;
   const draft={id:randomUUID(),version:0,slotDate:'2099-12-01',startTime:'23:30:00',endTime:'00:30:00',consultationType:'virtual',isPublished:false,appointments:[]};
+  const relation={id:randomUUID(),status:'pending',sourceAppointmentId:id,followUpOfAppointmentId:null,scheduledAt:row.scheduledAt,
+    proposedEndAt:row.proposedEndAt,updatedAt:row.scheduledAt,cancellationReason:null,slotDate:null,startTime:null,endTime:null,statusLogs:[]};
   const query=async(sql:string,args:unknown[]=[])=>{calls.push({sql,args});
     const privacy=accessFixtureSql(sql,args,row);if(privacy)return privacy;
     if(/^(BEGIN|COMMIT|ROLLBACK)/.test(sql))return{rows:[]};
-    if(sql.includes(' AS revision')&&sql.includes('COUNT(*)'))return{rows:[{revision:'fixture',total:sql.includes('SELECT a.*,p.')||withDraft&&sql.includes('FROM schedules s WHERE')&&args[3]===false?'1':'0'}]};
+    if(sql.includes(' AS revision')&&sql.includes('COUNT(*)'))return{rows:[{revision:'fixture',total:sql.includes('SELECT a.*,p.')||withDraft&&sql.includes('FROM schedules s WHERE')&&args[3]===false||withRelationships&&sql.includes('SELECT a.id,a.status')&&args[4]!==false?'1':'0'}]};
     if(sql.includes('SELECT md5(jsonb_build_array'))return{rows:[{revision:'a'.repeat(32)}]};
     if(sql.includes('SELECT p.* FROM vital_'))return{rows:revoked?[]:[{userId,specialty:'Cardiology',availabilityType:'both'}]};
     if(sql.includes('SELECT a.*,p.'))return{rows:[row]};
+    if(sql.startsWith('SELECT a.*, p.'))return{rows:[row]};
+    if(sql==='SELECT id,"patientId","doctorId" FROM appointments WHERE id=$1')return{rows:[row]};
+    if(sql==='SELECT "sourceAppointmentId" FROM appointments WHERE id=$1')return{rows:[{sourceAppointmentId:row.sourceAppointmentId}]};
+    if(sql.includes('SELECT a.id,a.status'))return{rows:withRelationships&&args[4]!==false?[relation]:[]};
     if(sql.includes('SELECT id,version FROM appointments'))return{rows:[{id:row.id,version:row.version}]};
     if(sql.includes('SELECT EXISTS'))return{rows:[{active:true}]};
     if(sql.includes('FROM schedules s WHERE'))return{rows:withDraft&&args[3]===false?[draft]:[]};
@@ -30,8 +36,58 @@ function fixture(withDraft=false){
   };
   const pool={query,connect:async()=>({query,release(){}})} as unknown as Pool;
   const reads=createAppointmentReads(pool,{payment:{byAppointment:async()=>null}});
-  return{actor,row,calls,reads,pool,draft,revoke:()=>{revoked=true;}};
+  return{actor,row,calls,reads,pool,draft,relation,revoke:()=>{revoked=true;}};
 }
+
+test('rescheduled locked doctor relationships have empty items, zero total and a consistent validation cursor',async()=>{
+  const f=fixture(false,true);
+  Object.assign(f.row,{relationshipsRevision:'nonempty'});
+  const list=await f.reads.list({...f.actor,scopes:['appointments.read']});
+  assert.equal(list.children[f.row.id].relationships,false);
+  f.row.status='rescheduled';
+  const actor={...f.actor,resource:f.row.id,scopes:['appointments.read']};
+  const page=await f.reads.relationships(actor,f.row.id);
+  assert.deepEqual(page.items,[]);assert.equal(page.meta.total,0);assert.equal(page.meta.nextCursor,null);
+  const validated=await f.reads.relationships(actor,f.row.id,{cursor:page.meta.validationCursor});
+  assert.deepEqual(validated.meta,page.meta);
+  const queries=f.calls.filter(c=>c.sql.includes('SELECT a.id,a.status'));
+  assert.ok(queries.length>=4);
+  assert.ok(queries.every(c=>c.args[4]===false&&c.sql.includes('AND $5::boolean')));
+});
+
+test('patient and unlocked doctor relationship reads retain authorized reschedule rows',async()=>{
+  const f=fixture(false,true),actor={...f.actor,role:'patient' as const,authId:f.row.patientAuthId,resource:f.row.id,scopes:['appointments.read']};
+  // The fixture membership is doctor-owned; represent the owning patient membership explicitly.
+  const query=f.pool.query.bind(f.pool);
+  f.pool.query=(async(sql:string,args:unknown[]=[])=>sql.includes('SELECT p.* FROM vital_patients')
+    ?{rows:[{userId:f.row.patientId}]}:query(sql,args)) as typeof f.pool.query;
+  const reads=createAppointmentReads(f.pool);
+  const patient=await reads.relationships(actor,f.row.id);
+  assert.equal(patient.meta.total,1);assert.equal(patient.items[0]?.id,f.relation.id);
+  f.row.status='confirmed';f.row.scheduledAt=new Date('2098-01-01');f.row.proposedEndAt=new Date('2098-01-01T01:00:00Z');
+  const doctor=await reads.relationships({...f.actor,resource:f.row.id,scopes:['appointments.read']},f.row.id);
+  assert.equal(doctor.meta.total,1);assert.equal(doctor.items[0]?.id,f.relation.id);
+  f.row.status='rescheduled';
+  await assert.rejects(reads.relationships({...f.actor,resource:f.row.id,scopes:['appointments.read']},f.row.id,{cursor:doctor.meta.validationCursor}),
+    {code:'APPOINTMENT_READ_CURSOR_INVALID'});
+});
+
+test('relationship access closing during pagination fails safely instead of returning stale clinical links',async()=>{
+  const f=fixture(false,true);f.row.status='confirmed';
+  f.row.scheduledAt=new Date('2098-01-01');f.row.proposedEndAt=new Date('2098-01-01T01:00:00Z');
+  const connect=f.pool.connect.bind(f.pool);
+  f.pool.connect=(async()=>{
+    const tx=await connect(),query=tx.query.bind(tx);
+    tx.query=(async(sql:string,args:unknown[]=[])=>{
+      const result=await query(sql,args);
+      if(sql.startsWith('SELECT r.*')&&sql.includes('SELECT a.id,a.status'))f.row.status='rescheduled';
+      return result;
+    }) as typeof tx.query;
+    return tx;
+  }) as typeof f.pool.connect;
+  await assert.rejects(f.reads.relationships({...f.actor,resource:f.row.id,scopes:['appointments.read']},f.row.id),
+    {status:409,code:'APPOINTMENT_READ_SNAPSHOT_CHANGED'});
+});
 test('appointment reads enforce exact request scope resource role and current membership',async()=>{
   const f=fixture();
   for(const actor of[{...f.actor,scopes:['appointments.read']},{...f.actor,resource:randomUUID()},{...f.actor,role:'patient' as const}]){

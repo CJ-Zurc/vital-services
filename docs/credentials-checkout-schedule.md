@@ -70,6 +70,21 @@ worker with VITAL_EDA_VIDEO_MAINTENANCE_ENABLED=true.
 
 ## Verification limits
 
+### Rescheduled appointments and privacy-filtered relationship pagination
+
+Doctor appointment lists omit relationship-load hints while identity access is
+locked. Direct relationship reads apply the same visibility predicate before
+calculating rows, totals, snapshots and cursors. A hidden relationship collection
+therefore returns empty items, total zero and no next cursor; Web retains its
+strict response validation. This fixes `APPOINTMENT_READ_RESPONSE_INVALID` after
+rescheduling without unlocking identity or changing historical appointments.
+The cursor binds the visibility state, and access is checked again after reading;
+an access change during the read returns a snapshot conflict instead of stale
+relationship data. Patient and currently authorized doctor reads retain their
+existing relationships. No migration or Web change is needed. Source regressions
+cover hidden totals, cursor validation, authorized rows and access closing during
+a read; deployed verification still requires reproducing the reschedule journey.
+
 Use focused credential, checkout, appointment-read and video regressions, paired
 route review, type checks, builds and isolated mocked browser journeys. Live provider
 recovery and real credential delivery require separate authorized acceptance.

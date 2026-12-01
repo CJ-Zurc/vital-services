@@ -61,12 +61,12 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       values:[id],order:[{key:'changedAt',direction:'ASC',cast:'timestamp'},{key:'id',direction:'ASC',cast:'text'}]});
     if(check)await authorizeItem(actor,id);if(actor.role==='doctor'&&!(await appointmentAccessState(pool,await readAppointment(pool,id))).identityUnlocked)return{...result,items:result.items.map(l=>({...l,note:null}))};return result;
   }
-  async function relatedPage(actor:Actor,row:{id:string;sourceAppointmentId:string|null;patientId:string;doctorId:string},input:unknown={}) {
-    const query=paging.parse(input),page=prepareReadPage(actor,'appointments:'+row.id+':relationships',{patientId:row.patientId,doctorId:row.doctorId},query,clock);
+  async function relatedPage(actor:Actor,row:{id:string;sourceAppointmentId:string|null;patientId:string;doctorId:string},input:unknown={},visible=true) {
+    const query=paging.parse(input),page=prepareReadPage(actor,'appointments:'+row.id+':relationships',{patientId:row.patientId,doctorId:row.doctorId,visible},query,clock);
     return readCollectionPage<RelatedRow>(pool,page,{sql:`SELECT a.id,a.status,a."sourceAppointmentId",a."followUpOfAppointmentId",a."scheduledAt",a."proposedEndAt",a."updatedAt",a."cancellationReason",
       s."slotDate"::text AS "slotDate",s."startTime"::text AS "startTime",s."endTime"::text AS "endTime",'[]'::jsonb AS "statusLogs"
       FROM appointments a LEFT JOIN schedules s ON s.id=a."scheduleSlotId" WHERE (a.id=$2 OR a."sourceAppointmentId"=$1 OR a."followUpOfAppointmentId"=$1)
-      AND a."patientId"=$3 AND a."doctorId"=$4`,values:[row.id,row.sourceAppointmentId,row.patientId,row.doctorId],
+      AND a."patientId"=$3 AND a."doctorId"=$4 AND $5::boolean`,values:[row.id,row.sourceAppointmentId,row.patientId,row.doctorId,visible],
       order:[{key:'updatedAt',direction:'DESC',cast:'timestamp'},{key:'id',direction:'ASC',cast:'text'}]});
   }
   async function calendarRevision(doctorId:string) {
@@ -148,7 +148,7 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       order:requests?[{key:'createdAt',direction:'DESC',cast:'timestamp'},{key:'id',direction:'ASC',cast:'text'}]:
         [{key:'updatedAt',direction:'DESC',cast:'timestamp'},{key:'createdAt',direction:'DESC',cast:'timestamp'},{key:'id',direction:'ASC',cast:'text'}]});
     const selected=pageResult.items;
-    const result=[];
+    const result=[],relationshipVisibility=new Map<string,boolean>();
     for(const row of selected) {
       const logs:LogRow[]=nested?await collectReadPages(input=>historyPage(actor,row.id,input,false)):[];
       const related:RelatedRow[]=nested?await collectReadPages(input=>relatedPage(actor,row,input)):[];
@@ -172,6 +172,7 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       const access=await appointmentAccessState(pool,row,page.at);
       const knownIdentities=await knownReviewIdentities(pool,row.id);
       const restricted=actor.role==='doctor'&&!access.identityUnlocked;
+      relationshipVisibility.set(row.id,!restricted);
       const noIntake=restricted&&['locked','historical_only'].includes(access.state);
       const stored=(await pool.query('SELECT summary FROM appointment_intake_briefs WHERE "appointmentId"=$1',[row.id])).rows[0];
       const brief=stored?appointmentPayloadCrypto().decrypt(stored.summary,'appointment-brief:'+row.id) as {brief:string;payload:IntakePayload;concepts:Concept[]}:null;
@@ -216,7 +217,7 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
     await membership(pool,actor,requests?'doctor':actor.role);
     return {appointments:result,meta:pageResult.meta,children:Object.fromEntries(selected.map(row=>[row.id,{
       history:'historyRevision' in row&&row.historyRevision!=='d41d8cd98f00b204e9800998ecf8427e',
-      relationships:'relationshipsRevision' in row&&row.relationshipsRevision!=='d41d8cd98f00b204e9800998ecf8427e'}]))};
+      relationships:relationshipVisibility.get(row.id)===true&&'relationshipsRevision' in row&&row.relationshipsRevision!=='d41d8cd98f00b204e9800998ecf8427e'}]))};
   }
   return {
     async list(actor:Actor,input:unknown={}){return list(actor,input);},
@@ -227,7 +228,12 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
     history:(actor:Actor,id:string,input:unknown={})=>historyPage(actor,id,input),
     async relationships(actor:Actor,id:string,input:unknown={}){
       const row=await authorizeItem(actor,id),source=(await pool.query<{sourceAppointmentId:string|null}>('SELECT "sourceAppointmentId" FROM appointments WHERE id=$1',[id])).rows[0]!;
-      const result=await relatedPage(actor,{...row,...source},input);await authorizeItem(actor,id);if(actor.role==='doctor'&&!(await appointmentAccessState(pool,await readAppointment(pool,id))).identityUnlocked)return{...result,items:[]};return result;
+      const visible=actor.role!=='doctor'||(await appointmentAccessState(pool,await readAppointment(pool,id),clock())).identityUnlocked;
+      // Filter before counting/paging so privacy never leaves hidden rows in totals or cursors.
+      const result=await relatedPage(actor,{...row,...source},input,visible);await authorizeItem(actor,id);
+      if(actor.role==='doctor'&&visible!==(await appointmentAccessState(pool,await readAppointment(pool,id),clock())).identityUnlocked)
+        throw new DomainError(409,'APPOINTMENT_READ_SNAPSHOT_CHANGED','Appointment access changed. Restart the read.');
+      return result;
     },
     async dashboard(actor:Actor){requireScope(actor,'appointments.dashboard.read',actor.authId);const doctor=await membership(pool,actor);
       if(actor.role!=='doctor')unavailable('DASHBOARD_RECORDS_NOTIFICATIONS');
