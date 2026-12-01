@@ -23,6 +23,11 @@ test('Xendit notifications authenticate before persistence, strip clinical data,
   await webhook.receive(actor, { token: 'test-token', notification });
   await webhook.receive(actor, { token: 'test-token', notification });
   assert.equal(keys.size, 1);
+  const expiry = { ...notification, event: 'payment_session.expired', created: '2026-12-01T08:00:00Z',
+    data: { ...notification.data, payment_id: null, payment_request_id: null, latest_payment_request_id: null } };
+  await webhook.receive(actor, { token: 'test-token', notification: expiry });
+  await webhook.receive(actor, { token: 'test-token', notification: { ...expiry, created: '2026-12-01T08:01:00Z' } });
+  assert.equal(keys.size, 2);
   const broken = createXenditWebhook({ query: async () => { throw new Error('db down'); } } as unknown as Pool, 'test-token', 'merchant');
   await assert.rejects(broken.receive(actor, { token: 'test-token', notification }));
 });

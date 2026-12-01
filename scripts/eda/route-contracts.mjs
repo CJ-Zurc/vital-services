@@ -14,8 +14,8 @@ const hash = text => createHash('sha256').update(text.replace(/\r\n/g, '\n')).di
 // A review snapshot, not a parity certificate. Changes require a fresh source review.
 const reviewedHashes = Object.freeze({
   'lib/payment-checkout.ts': '16ba2447c3f46a63f38440e4651408bd5d97c64e64bdfaa87f043853f42ce9b2',
-  'tests/xendit-webhook.test.ts': 'a89d9ce4a1ebb3da9768bfd6478c2e1feaf8e0dbe0c3d4f72c89ac5b5ef9ba9e',
-  'lib/xendit-webhook.ts': 'f5203d2640ca57e169adac6a7955183ed4ab61db2a015a28d4a8fc22dba0b90d',
+  'tests/xendit-webhook.test.ts': '79f2c5703273895a8d2caedafadc687b47813b1d11dd54908d64c62c1917e9da',
+  'lib/xendit-webhook.ts': 'a5c5aa5d84254956923cb103660a19655347c70bcdff2b559e8d133210700444',
   'app/api/webhooks/xendit/route.ts': 'c42ff4498b77a346834d0f4a2a7059007faa9ceecbac69a7a3d216acd11fce5b',
   'app/api/admin/dashboard/specialties/route.ts': '86a1941da8ce20d9fedd7d607c3da728b441a5d1e0a2f92f0cd0bd53c01a7776',
   'app/api/admin/dashboard/satisfaction/route.ts': '86a1941da8ce20d9fedd7d607c3da728b441a5d1e0a2f92f0cd0bd53c01a7776',

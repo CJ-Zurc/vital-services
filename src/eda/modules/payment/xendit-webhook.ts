@@ -9,8 +9,8 @@ const notification = z.object({
     'payment.failure', 'payment.authorization']),
   business_id: text,
   created: z.string().datetime().optional(),
-  data: z.object({ reference_id: text.optional(), payment_session_id: text.optional(),
-    payment_id: text.optional(), payment_request_id: text.optional(),
+  data: z.object({ reference_id: text.optional(), payment_session_id: text.nullish(),
+    payment_id: text.nullish(), payment_request_id: text.nullish(), latest_payment_request_id: text.nullish(),
     captures: z.array(z.object({capture_id:text}).strip()).max(50).optional() }).strip(),
 }).strip();
 function denied(status: number, code: string): never { throw new DomainError(status, code, 'Payment notification rejected.'); }
@@ -29,12 +29,19 @@ export function createXenditWebhook(pool: Pool, token: string, businessId: strin
       }
       const n = notification.parse(body.notification);
       if (n.business_id !== businessId) denied(403, 'XENDIT_MERCHANT_MISMATCH');
-      if (!n.data.payment_session_id && !n.data.payment_id && !n.data.payment_request_id) denied(400, 'XENDIT_NOTIFICATION_INVALID');
+      const paymentRequestId = n.data.payment_request_id ?? n.data.latest_payment_request_id ?? null;
+      const isSessionEvent = n.event === 'payment_session.completed' || n.event === 'payment_session.expired';
+      if (!n.data.payment_session_id && (isSessionEvent || !n.data.payment_id && !paymentRequestId)) {
+        denied(400, 'XENDIT_NOTIFICATION_INVALID');
+      }
       const normalized = { event: n.event, sessionId: n.data.payment_session_id ?? null,
-        paymentId: n.data.payment_id ?? null, paymentRequestId: n.data.payment_request_id ?? null,
+        paymentId: n.data.payment_id ?? null, paymentRequestId,
         reference: n.data.reference_id ?? null, created: n.created ?? null,
         captureIds: n.data.captures?.map(c=>c.capture_id).sort() ?? [] };
-      const key = createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+      // Xendit timestamps each Session delivery attempt. A retry is the same event.
+      const identity = isSessionEvent
+        ? { businessId, event: n.event, sessionId: normalized.sessionId } : normalized;
+      const key = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
       // Store only reconciliation identifiers. Credentials and patient payloads are discarded.
       await pool.query(`INSERT INTO xendit_webhook_notifications
         (id,event,"sessionId","paymentId","paymentRequestId",reference) VALUES($1,$2,$3,$4,$5,$6)
