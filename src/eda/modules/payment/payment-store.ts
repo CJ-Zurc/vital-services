@@ -7,11 +7,12 @@ import { appendSqlOutbox, type OutboxInput } from "../../infrastructure/outbox.j
 export type PaymentStatus = "unpaid" | "pending" | "paid" | "failed" | "refund_pending" | "refunded" | "refund_failed" | "non_refundable";
 export type OperationStatus = "pending" | "completed" | "failed" | "unknown";
 export interface PaymentRow {
+  xenditPaymentRequestId?: string | null; xenditCaptureIds?: string[];
   providerPaymentId?:string|null; currentCheckoutOperationId?:string|null;
   providerOriginAppointmentId?: string | null;
   id: string; appointmentId: string; billingLineageId: string; associationVersion: number; appointmentVersion: number;
   patientAuthId: string; doctorAuthId: string; amountCentavos: number; amount: string; currency: "PHP";
-  paymentProvider: "paymongo"|"maya"; providerMode: "sandbox"; version: number; status: PaymentStatus;
+  paymentProvider: "paymongo"|"maya"|"xendit"; providerMode: "sandbox"; version: number; status: PaymentStatus;
   checkoutSessionId: string | null; checkoutUrl: string | null; paymentIntentId: string | null; paymongoPaymentId: string | null;
   checkoutState: string | null; refundId: string | null; refundReason: string | null; refundEligible: boolean | null;
   paidAt: string | null; verifiedAt: string | null; failedAt: string | null; refundRequestedAt: string | null; refundedAt: string | null;
@@ -66,7 +67,7 @@ function normalize<T>(raw: Record<string, unknown> | undefined): T | null {
   }
   return row as T;
 }
-const paymentColumns = ["providerPaymentId", "currentCheckoutOperationId","appointmentId", "billingLineageId", "associationVersion", "appointmentVersion", "patientAuthId", "doctorAuthId",
+const paymentColumns = ["xenditPaymentRequestId", "xenditCaptureIds", "providerPaymentId", "currentCheckoutOperationId","appointmentId", "billingLineageId", "associationVersion", "appointmentVersion", "patientAuthId", "doctorAuthId",
   "providerOriginAppointmentId",
   "amountCentavos", "amount", "currency", "paymentProvider", "providerMode", "version", "status", "checkoutSessionId", "checkoutUrl",
   "paymentIntentId", "paymongoPaymentId", "checkoutState", "refundId", "refundReason", "refundEligible", "paidAt", "verifiedAt", "failedAt",
@@ -80,7 +81,7 @@ function writeColumns(table: WriteTable) {
   if (!Object.hasOwn(writeTables, table)) throw new Error('PAYMENT_SQL_IDENTIFIER_DENIED');
   return writeTables[table];
 }
-const sqlValue = (name: string, value: unknown) => ["result", "requestBody"].includes(name) && value !== null ? JSON.stringify(value) : value;
+const sqlValue = (name: string, value: unknown) => name === "xenditCaptureIds" ? value ?? [] : ["result", "requestBody"].includes(name) && value !== null ? JSON.stringify(value) : value;
 
 function postgresTx(client: PoolClient): PaymentTx {
   async function one<T>(sql: string, values: unknown[]) {

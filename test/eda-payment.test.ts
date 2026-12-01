@@ -405,10 +405,10 @@ test('worker recovers an interrupted execution marker with its original provider
 });
 
 
-function mayaFixture(){
+function mayaFixture(kind: "maya" | "xendit" = "maya"){
  const f=fixture();let post=0,gets=0,rrn='';const session=randomUUID();let status:'pending'|'paid'|'failed'='pending';
- const observation=()=>({checkoutSessionId:session,checkoutUrl:null,paymentIntentId:null,paymentId:status==='paid'?session:null,status,checkoutState:status==='failed'?'expired' as const:'active' as const,amountCentavos:f.context.amountCentavos,currency:'PHP' as const,paidAt:status==='paid'?new Date(f.now()).toISOString():null,livemode:false as const,appointmentId:null,billingLineageId:null,referenceNumber:rrn});
- const provider:PaymentProvider={kind:'maya',checkoutContext:'maya-context',async createCheckout(i){post++;rrn=i.operationId;return{...observation(),appointmentId:i.appointmentId,billingLineageId:i.billingLineageId,checkoutUrl:'https://payments-web-sandbox.paymaya.com/a'};},async retrieveCheckout(){gets++;return observation();},async retrieveByReference(){gets++;return observation();},async expireCheckout(){status='failed';return observation();},async createRefund(){throw new Error('must not refund');},async retrieveRefund(){throw new Error('must not refund');}};
+ const observation=()=>({checkoutSessionId:session,checkoutUrl:null,paymentIntentId:null,paymentId:status==='paid'?session:null,status,checkoutState:status==='failed'?'expired' as const:'active' as const,amountCentavos:f.context.amountCentavos,currency:'PHP' as const,paidAt:status==='paid'?new Date(f.now()).toISOString():null,livemode:false as const,appointmentId:kind==='xendit'?f.context.appointmentId:null,billingLineageId:kind==='xendit'?f.context.billingLineageId:null,referenceNumber:rrn});
+ const provider:PaymentProvider={kind,checkoutContext:kind+'-context',async createCheckout(i){post++;rrn=i.operationId;return{...observation(),appointmentId:i.appointmentId,billingLineageId:i.billingLineageId,checkoutUrl:'https://payments-web-sandbox.paymaya.com/a'};},async retrieveCheckout(){gets++;return observation();},async retrieveByReference(){gets++;return observation();},async expireCheckout(){status='failed';return observation();},async createRefund(){throw new Error('must not refund');},async retrieveRefund(){throw new Error('must not refund');}};
  const module=createPaymentModule({store:f.store,billing:f.billing,provider,appOrigin:'https://vital.test',enabled:true,clock:f.now});return{...f,module,provider,paid:()=>{status='paid';},expire:()=>{status='failed';},posts:()=>post,gets:()=>gets};
 }
 test('Maya pending checkout, verified confirmation, receipt identity and duplicate commands',async()=>{
@@ -489,4 +489,38 @@ test('Maya verification mismatches cannot mark an appointment paid',async()=>{
 test('Maya paid history cannot be reset by checkout when attempt linkage is absent',async()=>{
  const f=mayaFixture();await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());f.paid();f.advance();await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());const row=[...f.store.payments.values()][0]!;row.currentCheckoutOperationId=null;const before=structuredClone(row);
  const value=await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());assert.equal(value.payment?.status,'paid');assert.equal(f.posts(),1);assert.deepEqual([...f.store.payments.values()][0],before);
+});
+
+
+test('Xendit durable checkout saves canonical request, reuses active session, and confirms once',async()=>{
+ const f=mayaFixture('xendit');f.provider.canonicalCheckoutRequest=i=>({reference_id:i.operationId,amount:i.amountCentavos/100});
+ const command=f.metadata();await Promise.all([f.module.checkout(f.actor(),f.context.appointmentId,command),f.module.checkout(f.actor(),f.context.appointmentId,f.metadata())]);
+ assert.equal(f.posts(),1);const op=[...f.store.operations.values()][0]!;assert.equal((op.requestBody?.canonicalRequest as any).reference_id,op.id);
+ f.paid();f.advance();await Promise.allSettled([f.module.reconcileProviderAttempt(op.paymentId,op.id),f.module.workerTick()]);
+ assert.equal((await f.store.byId(op.paymentId))?.status,'paid');assert.equal(f.store.events.filter(e=>e.eventType==='vital.payment.completed').length,1);
+ await f.module.reconcileProviderAttempt(op.paymentId,op.id);assert.equal(f.store.events.filter(e=>e.eventType==='vital.payment.completed').length,1);
+});
+
+test('Xendit timeout creation never repeats POST and notification recovery verifies the original attempt',async()=>{
+ const f=mayaFixture('xendit'),create=f.provider.createCheckout;f.provider.createCheckout=async i=>{await create(i);throw new ProviderError('XENDIT_TIMEOUT',false);};
+ const first=await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());assert.equal(first.operationStatus,'unknown');
+ await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());assert.equal(f.posts(),1);
+ f.paid();f.advance();const op=[...f.store.operations.values()][0]!;await f.module.reconcileProviderAttempt(op.paymentId,op.id);
+ assert.equal((await f.store.byId(op.paymentId))?.status,'paid');assert.equal((await f.store.byId(op.paymentId))?.reviewRequired,false);assert.equal(f.posts(),1);
+});
+
+test('Xendit verified expiry permits a retained new attempt and paid cancellation stays manual',async()=>{
+ const f=mayaFixture('xendit');await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());f.expire();f.advance();await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());
+ const old=[...f.store.operations.values()][0]!.id;await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());assert.equal(f.posts(),2);assert.equal(f.store.operations.size,2);assert.notEqual((await f.store.byAppointment(f.context.appointmentId))?.currentCheckoutOperationId,old);
+ f.paid();f.advance();await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());
+ f.context.status='cancelled';f.context.payable=false;const result=await f.module.applyAppointmentIntent(f.intent('refund',{reasonCode:'doctor_cancelled',cancelledAt:new Date(f.now())}),randomUUID());
+ assert.equal(result.payment?.status,'refund_pending');assert.equal(result.payment?.refundedAt,null);
+});
+
+test('Xendit historical paid attempts cannot overwrite or silently advance the current checkout',async()=>{
+ const f=mayaFixture('xendit');await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());f.expire();f.advance();await f.module.reconcile(f.actor('payments.reconcile'),f.context.appointmentId,f.metadata());
+ const old=[...f.store.operations.values()][0]!;await f.module.checkout(f.actor(),f.context.appointmentId,f.metadata());
+ const retrieve=f.provider.retrieveCheckout;f.paid();f.provider.retrieveCheckout=async id=>({...await retrieve(id),referenceNumber:old.id});
+ await f.module.reconcileProviderAttempt(old.paymentId,old.id);const row=await f.store.byId(old.paymentId);
+ assert.equal(row?.reviewRequired,true);assert.equal(row?.reviewCode,'HISTORICAL_CHECKOUT_PAID');assert.equal(row?.paidAt,null);
 });

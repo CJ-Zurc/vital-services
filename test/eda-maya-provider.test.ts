@@ -41,8 +41,7 @@ test('Maya does not treat authorization as payment or enable automatic refunds',
 });
 
 
-test('Maya runtime starts from mounted files without PayMongo credentials and rejects live mode',async()=>{
- const {mkdtempSync,writeFileSync,unlinkSync,rmdirSync}=await import('node:fs');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {paymentRuntime}=await import('../src/eda/modules/payment/payment-runtime.js');
- const dir=mkdtempSync(join(tmpdir(),'vital-maya-test-')),pub=join(dir,'public'),secret=join(dir,'secret');writeFileSync(pub,'pk-unit-test');writeFileSync(secret,'sk-unit-test');
- try{const environment={VITAL_EDA_ENABLED:'true',VITAL_EDA_PAYMENT_ENABLED:'true',VITAL_PAYMENT_PROVIDER:'maya',VITAL_MAYA_ENVIRONMENT:'sandbox',VITAL_MAYA_PUBLIC_KEY_FILE:pub,VITAL_MAYA_SECRET_KEY_FILE:secret,VITAL_PAYMENT_APP_ORIGIN:'https://vital.test'};assert.ok(paymentRuntime({corePool:{} as never,integrationsPool:{} as never},environment));assert.throws(()=>paymentRuntime({corePool:{} as never,integrationsPool:{} as never},{...environment,VITAL_MAYA_ENVIRONMENT:'production'}),/MAYA_SANDBOX_REQUIRED/);}finally{unlinkSync(pub);unlinkSync(secret);rmdirSync(dir);}
+test('Maya runtime selection is retired',async()=>{
+ const {paymentRuntime}=await import('../src/eda/modules/payment/payment-runtime.js');
+ assert.throws(()=>paymentRuntime({corePool:{} as never,integrationsPool:{} as never},{VITAL_EDA_ENABLED:'true',VITAL_EDA_PAYMENT_ENABLED:'true',VITAL_PAYMENT_PROVIDER:'maya',VITAL_PAYMENT_APP_ORIGIN:'https://vital.test'}),/PAYMENT_PROVIDER_INVALID_OR_RETIRED/);
 });
