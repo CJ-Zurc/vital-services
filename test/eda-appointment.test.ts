@@ -1,3 +1,4 @@
+import {submitNativeDispute} from '../src/eda/modules/appointment/native-dispute.js';
 import { createBookingAcknowledgments } from '../src/eda/modules/appointment/booking-acknowledgment.js';
 import { createAppointmentSaga } from '../src/eda/modules/appointment/appointment-saga.js';
 import { existsSync } from 'node:fs';
@@ -522,4 +523,30 @@ test('already-started legacy EHR operations retain approved-handoff receipt reco
  f.blankComplaint();
  const recovered=await module.workflow(f.actor('workflow.read','doctor',workflowId),workflowId);
  assert.equal(recovered.receipt.ehrCaseId,caseId);assert.equal(recoveries,1);assert.equal(f.state().row.status,'pending');
+});
+
+
+test('invalid appointment preserves its status log and domain fact without a dedicated audit intent',async()=>{
+ const f=fixture();await appointmentTransition(f.tx as never,f.state().row,'invalid',f.actor('complete'),f.meta().operationId,randomUUID());
+ assert.equal(f.state().row.status,'invalid');assert.ok(f.calls.some(sql=>sql.includes('INSERT INTO appointment_logs')));
+ assert.ok(f.state().events.some(event=>event.eventType==='vital.appointment.invalid'));
+ assert.ok(f.state().events.every(event=>event.eventType!=='vital.audit.requested'));
+});
+
+test('appeal submission retains TRACE delivery and its domain fact without a dedicated audit intent',async()=>{
+ const f=fixture(),prior=process.env.VITAL_TRACE_DISPUTES_ENABLED;process.env.VITAL_TRACE_DISPUTES_ENABLED='true';
+ Object.assign(f.state().row,{status:'confirmed',scheduledAt:new Date(f.now-60000),completionDeadlineAt:new Date(f.now+3600000)});
+ const queries:string[]=[],base=f.tx.query.bind(f.tx);
+ const query=async(sql:string,args:unknown[]=[])=>{queries.push(sql);
+  if(sql.startsWith('SELECT * FROM appointment_disputes')||sql.startsWith('SELECT * FROM trace_dispute_evidence')||sql.startsWith('INSERT INTO appointment_disputes')||sql.startsWith('UPDATE trace_dispute_evidence')||sql.startsWith('INSERT INTO trace_dispute_deliveries'))return{rows:[],rowCount:1};
+  if(sql.includes("SET status='in_review'")){f.state().row.status='in_review';f.state().row.version++;return{rows:[],rowCount:1};}
+  return base(sql,args);
+ };
+ const pool={query,connect:async()=>({query,release(){}})} as unknown as Pool;
+ try{
+  const result=await submitNativeDispute(pool,f.actor('appeal','patient'),f.id,f.meta(),{subject:'Synthetic appeal',description:'Synthetic appointment issue',complaint_type:'other',expectedVersion:0},()=>f.now);
+  assert.equal(result.status,'in_review');assert.ok(queries.some(sql=>sql.includes('INSERT INTO trace_dispute_deliveries')));
+  assert.ok(f.state().events.some(event=>event.eventType==='vital.appointment.appeal_started'));
+  assert.ok(f.state().events.every(event=>event.eventType!=='vital.audit.requested'));
+ }finally{if(prior===undefined)delete process.env.VITAL_TRACE_DISPUTES_ENABLED;else process.env.VITAL_TRACE_DISPUTES_ENABLED=prior;}
 });

@@ -1,3 +1,5 @@
+> **2026-12-02 identity update:** Assigned doctors see patient names from booking. Six-digit codes still protect clinical records and writes. See [current workflow and rollout](booking-identity-performance-status.md). This supersedes older name-masking statements below.
+
 > **2026-10-28 superseding scope:** Specialty recommendation endpoints are retired (410). The 19-specialty TRACE lookup remains for manual selection. Booking is doctor/slot first, with NLP confirmation in final review. Appointment identity and record access require the separate six-digit-code policy, independently of AI flags. Deploy paired Web/Services contracts and provision dedicated access keys before cutover. See [the current implementation brief](vital-ai-implementation.md).
 
 # VITAL security boundaries

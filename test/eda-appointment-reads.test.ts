@@ -22,6 +22,7 @@ function fixture(withDraft=false,withRelationships=false){
     if(/^(BEGIN|COMMIT|ROLLBACK)/.test(sql))return{rows:[]};
     if(sql.includes(' AS revision')&&sql.includes('COUNT(*)'))return{rows:[{revision:'fixture',total:sql.includes('SELECT a.*,p.')||withDraft&&sql.includes('FROM schedules s WHERE')&&args[3]===false||withRelationships&&sql.includes('SELECT a.id,a.status')&&args[4]!==false?'1':'0'}]};
     if(sql.includes('SELECT md5(jsonb_build_array'))return{rows:[{revision:'a'.repeat(32)}]};
+    if(sql.startsWith('SELECT generation FROM patient_directory_state'))return{rows:[{generation:'published'}]};
     if(sql.includes('SELECT p.* FROM vital_'))return{rows:revoked?[]:[{userId,specialty:'Cardiology',availabilityType:'both'}]};
     if(sql.includes('SELECT a.*,p.'))return{rows:[row]};
     if(sql.startsWith('SELECT a.*, p.'))return{rows:[row]};
@@ -97,7 +98,7 @@ test('appointment reads enforce exact request scope resource role and current me
 });
 test('appointment pending requests bind owning doctor and pending status without mutations',async()=>{
   const f=fixture(),result=await f.reads.listRequests(f.actor);
-  assert.equal(result.requests[0]?.id,f.row.id);assert.equal(result.requests[0]?.patientAuthId,null);
+  assert.equal(result.requests[0]?.id,f.row.id);assert.equal(result.requests[0]?.patientAuthId,null);assert.equal(result.requests[0]?.patientNameAuthId,f.row.patientAuthId);assert.equal(result.requests[0]?.canViewPatientName,true);assert.equal(result.requests[0]?.access.identityUnlocked,false);
   const query=f.calls.find(c=>c.sql.startsWith('SELECT r.*')&&c.sql.includes('SELECT a.*,p.'))!;
   assert.equal(query.args[0],f.row.doctorId);assert.equal(query.args[1],'pending');assert.match(query.sql,/createdAt"::timestamp DESC/);
   assert.equal(result.requests[0]?.payment,null);assert.equal(result.requests[0]?.consultation,null);
@@ -170,4 +171,24 @@ test('SCH-05 doctor read includes an unpublished unbooked overnight draft withou
   assert.deepEqual(result.slots[0].pendingAppointments,[]);
   await assert.rejects(f.reads.schedules({...f.actor,role:'patient',scopes:['appointments.schedule.read']}),{status:403});
   f.revoke();await assert.rejects(f.reads.schedules({...f.actor,scopes:['appointments.schedule.read']}),{code:'APPOINTMENT_MEMBERSHIP_REVOKED'});
+});
+
+
+test('doctor search and view filters bind before pagination and detail selection remains owner scoped',async()=>{
+ const f=fixture(),actor={...f.actor,scopes:['appointments.read']};
+ const page=await f.reads.list(actor,{q:'Ana',view:'logs',limit:20,overlap:'true',dateFrom:'2026-10-01',dateTo:'2026-10-31'});
+ const call=f.calls.find(c=>c.sql.startsWith('SELECT r.*')&&c.sql.includes('SELECT a.*,p.'))!;
+ assert.equal(call.args[0],f.row.doctorId);assert.equal(call.args[6],'Ana');assert.equal(call.args[7],'logs');assert.equal(call.args[9],true);assert.equal(call.args.at(-1),21);
+ assert.match(call.sql,/patient_directory_entries/);assert.match(call.sql,/POSITION/);assert.ok(!call.sql.includes('de.email'));
+ await assert.rejects(f.reads.list(actor,{q:'different',view:'logs',cursor:page.meta.validationCursor}),{code:'APPOINTMENT_READ_CURSOR_INVALID'});
+ await assert.rejects(f.reads.list(actor,{limit:51}));
+ await f.reads.list(actor,{appointmentId:f.row.id});
+ assert.ok(f.calls.some(c=>c.args[8]===f.row.id&&c.sql.includes('a.id=$9')));
+});
+
+test('doctor calendar month bounds are applied before paging with an overnight end predicate',async()=>{
+ const f=fixture(true);await f.reads.schedules({...f.actor,scopes:['appointments.schedule.read']},{dateFrom:'2099-12-01',dateTo:'2099-12-31'});
+ const call=f.calls.find(c=>c.sql.startsWith('SELECT r.*')&&c.sql.includes('FROM schedules s WHERE'))!;
+ assert.deepEqual(call.args.slice(4,6),['2099-12-01','2099-12-31']);assert.ok(call.sql.includes('END > $5::date'));
+ await assert.rejects(f.reads.schedules({...f.actor,scopes:['appointments.schedule.read']},{dateFrom:'2099-12-31',dateTo:'2099-12-01'}));
 });

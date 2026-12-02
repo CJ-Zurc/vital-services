@@ -136,6 +136,7 @@ model ProfileSyncIntent {
 }
 
 model VitalPatient {
+  directoryEntries PatientDirectoryEntry[]
   recordFreezes RecordsEpisodeFreeze[]
   recordGrants RecordsEpisodeGrant[]
   recordSnapshots RecordsSnapshot[]
@@ -1409,4 +1410,23 @@ model AppointmentEhrLifecycle {
   availableAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @db.Timestamptz(6)
   @@map("appointment_ehr_lifecycle")
+}
+
+model PatientDirectoryState {
+ id Int @id
+ generation String?
+ requestedVersion BigInt @default(0)
+ publishedVersion BigInt @default(-1)
+ refreshedAt DateTime?
+ @@map("patient_directory_state")
+}
+model PatientDirectoryEntry {
+ generation String
+ patientId String
+ patient VitalPatient @relation(fields:[patientId],references:[userId],onDelete:Cascade)
+ authId String
+ name String
+ @@id([generation,patientId])
+ @@index([patientId],map:"patient_directory_member")
+ @@map("patient_directory_entries")
 }

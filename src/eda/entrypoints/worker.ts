@@ -1,3 +1,4 @@
+import {createPatientDirectoryWorker} from '../modules/profile/patient-directory.js';
 import {createDoctorDirectoryWorker} from '../modules/profile/doctor-directory.js';
 import {createPortalIdentityLookup} from '../modules/portal-integrations/portal-integrations-runtime.js';
 import { observeDelivery } from '../infrastructure/observation.js';
@@ -50,6 +51,7 @@ let lastPaymentScan = 0;
 let lastDisputeScan = 0;
 let closing = false;
 const shutdown=new AbortController();
+const patientDirectoryTick=createPatientDirectoryWorker(databases.corePool,createPortalIdentityLookup(process.env),Date.now,shutdown.signal);
 const directoryTick=createDoctorDirectoryWorker(databases.corePool,createPortalIdentityLookup(process.env),Date.now,shutdown.signal);
 process.once("SIGTERM", () => { closing = true;shutdown.abort(); });
 process.once("SIGINT", () => { closing = true;shutdown.abort(); });
@@ -112,7 +114,7 @@ async function run() {
           await deliverNativeDisputes(databases.corePool,databases.integrationsPool,appointment?.module.owners);
           if(Date.now()-lastDisputeScan>60000){lastDisputeScan=Date.now();await reconcileNativeDisputes(databases.corePool,appointment?.module.owners);}
         }
-        if(!directoryTask)directoryTask=directoryTick().finally(()=>{directoryTask=undefined;});
+        if(!directoryTask)directoryTask=Promise.all([directoryTick(),patientDirectoryTick()]).then(()=>{}).finally(()=>{directoryTask=undefined;});
         if(profileQr)await profileQr.recoverOnce(shutdown.signal);
         if(messaging){const retention=await messaging.retentionTick(shutdown.signal);
           if(retention&&!retention.busy&&(retention.scanned>0||retention.completed))console.log(JSON.stringify({level:'info',event:'eda.messaging.retention',mode:retention.mode,scanned:retention.scanned,eligible:retention.eligible,purged:retention.purged,completed:retention.completed}));}

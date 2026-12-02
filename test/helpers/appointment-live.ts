@@ -8,6 +8,7 @@ import { PrismaClient } from "../../src/eda/generated/core/client.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { createEdaApp } from "../../src/eda/http/app.js";
 import { createAppointmentModule,readAppointment } from "../../src/eda/modules/appointment/appointment.js";
+import {createAppointmentCommandPreparation} from '../../src/eda/modules/appointment/appointment-command-preparation.js';
 import { createAppointmentSaga } from "../../src/eda/modules/appointment/appointment-saga.js";
 import { createRescheduleAuthority } from "../../src/eda/modules/appointment/appointment-saga-authority.js";
 import { resumeAppointmentSaga } from "../../src/eda/modules/appointment/appointment-review.js";
@@ -24,6 +25,46 @@ import { fixture,type Context } from "./payment-live.js";
 const command=()=>({operationId:randomUUID(),requestHash:"a".repeat(64)});
 function day(days:number){return new Date(Date.now()+days*86400000).toISOString().slice(0,10);}
 export async function appointmentLiveScenarios(t:TestContext,context:Context){
+  await t.test('F2F-07 signed PostgreSQL preparation permits No-Show and preserves replay and validation',()=>fixture(context,async f=>{
+    await context.core.query(`UPDATE appointments SET "consultationType"='in_person',status='confirmed',"scheduledAt"=NOW()-INTERVAL '2 hours',"proposedEndAt"=NOW()-INTERVAL '1 hour' WHERE id=$1`,[f.appointmentId]);
+    const row=await readAppointment(context.core,f.appointmentId),module=createAppointmentModule(context.core),preparations=createAppointmentCommandPreparation(context.core);
+    const prisma=new PrismaClient({adapter:new PrismaPg(context.core,{disposeExternalPool:false})}),keys=generateKeyPairSync('rsa',{modulusLength:2048});
+    const app=createEdaApp(prisma,{issuer:'vital-web',audience:'vital-services',peerName:'vital-web',keyId:'test',publicKey:keys.publicKey.export({format:'pem',type:'spki'}).toString()},false,undefined,undefined,
+      {module,saga:createAppointmentSaga(context.core,{}),maintenanceTick:async()=>{},resume:async()=>{}} as never,
+      undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,preparations);
+    const server=createServer({key:readFileSync(context.certs.apiKey),cert:readFileSync(context.certs.apiCert),ca:readFileSync(context.certs.serviceCa),requestCert:true,rejectUnauthorized:true},app);
+    await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const port=(server.address() as {port:number}).port,operationId=randomUUID();
+    const preparePath='/internal/v1/appointments/command-preparations',outcomePath='/internal/v1/appointments/'+f.appointmentId+'/no-show';
+    const body={commandId:operationId,action:'no-show',resource:f.appointmentId,browserHash:'a'.repeat(64),expectedVersion:row.version};
+    function call(path:string,input:unknown,patient=false){
+      const preparing=path===preparePath,actor={...f.actor,authId:patient?f.actor.authId:f.doctorAuthId,role:patient?'patient':'doctor',resource:preparing?operationId:f.appointmentId,scopes:[preparing?'appointments.command.prepare':'appointments.no-show']};
+      const token=jwt.sign({actor,action:'POST '+path,requestHash:requestHash('POST',path,input),operationId},keys.privateKey,{algorithm:'RS256',keyid:'test',issuer:'vital-web',audience:'vital-services',subject:actor.authId,jwtid:operationId,expiresIn:30});
+      return new Promise<{status:number;body:any}>((resolve,reject)=>{const req=httpsRequest({host:'127.0.0.1',port,servername:'vital-api.test',path,method:'POST',ca:readFileSync(context.certs.serviceCa),cert:readFileSync(context.certs.webCert),key:readFileSync(context.certs.webKey),rejectUnauthorized:true,headers:{'Content-Type':'application/json','X-Vital-Actor-Assertion':token,'Idempotency-Key':operationId}},res=>{let data='';res.on('data',chunk=>{data+=chunk;});res.on('end',()=>{try{resolve({status:res.statusCode??0,body:JSON.parse(data)});}catch(error){reject(error);}});});req.setTimeout(5000,()=>req.destroy(new Error('TEST_TLS_TIMEOUT')));req.on('error',reject);req.end(JSON.stringify(input));});
+    }
+    try{
+      assert.equal((await call(preparePath,body,true)).status,403);
+      assert.equal((await call(preparePath,{...body,action:'unsupported'})).status,400);
+      assert.equal((await call(preparePath,{...body,expectedVersion:row.version+1})).status,409);
+      const prepared=await call(preparePath,body);assert.equal(prepared.status,200);assert.deepEqual(await call(preparePath,body),prepared);
+      const outcome=await call(outcomePath,{expectedVersion:prepared.body.data.expectedVersion});assert.equal(outcome.status,200);assert.equal(outcome.body.data.status,'no_show');
+      assert.deepEqual(await call(outcomePath,{expectedVersion:row.version}),outcome);
+      assert.deepEqual(await call(preparePath,body),prepared);
+      assert.equal((await context.core.query(`SELECT count(*)::int AS n FROM appointment_logs WHERE "appointmentId"=$1 AND "toStatus"='no_show'`,[f.appointmentId])).rows[0].n,1);
+      await assert.rejects(context.core.query(`UPDATE appointment_command_preparations SET action='unsupported' WHERE "commandId"=$1`,[operationId]),{code:'23514'});
+      assert.equal((await context.core.query('SELECT id FROM appointment_billing_intents WHERE "appointmentId"=$1',[f.appointmentId])).rowCount,0);
+    }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await prisma.$disconnect();await context.core.query('DELETE FROM appointment_command_preparations WHERE "commandId"=$1',[operationId]);}
+  }));
+  await t.test('F2F-07 PostgreSQL commits an overdue No-Show once with no billing intent',()=>fixture(context,async f=>{
+    await context.core.query(`UPDATE appointments SET "consultationType"='in_person',status='confirmed',"scheduledAt"=NOW()-INTERVAL '2 hours',"proposedEndAt"=NOW()-INTERVAL '1 hour' WHERE id=$1`,[f.appointmentId]);
+    const row=await readAppointment(context.core,f.appointmentId),module=createAppointmentModule(context.core);
+    const actor:Actor={...f.actor,role:'doctor',authId:f.doctorAuthId,resource:f.appointmentId,scopes:['appointments.no-show']};
+    const meta=command(),input={expectedVersion:row.version};
+    const result=await module.noShow(actor,f.appointmentId,meta,input);
+    assert.equal(result.status,'no_show');assert.deepEqual(await module.noShow(actor,f.appointmentId,meta,input),result);
+    assert.equal((await readAppointment(context.core,f.appointmentId)).status,'no_show');
+    assert.equal((await context.core.query(`SELECT COUNT(*)::int AS n FROM appointment_logs WHERE "appointmentId"=$1 AND "toStatus"='no_show'`,[f.appointmentId])).rows[0].n,1);
+    assert.equal((await context.core.query('SELECT id FROM appointment_billing_intents WHERE "appointmentId"=$1',[f.appointmentId])).rowCount,0);
+  }));
   await t.test("EDA Appointment real PostgreSQL serializes overlapping calendar writers",()=>fixture(context,async f=>{
     await context.core.query(`UPDATE vital_doctors SET specialty='Verified fixture department',"availabilityType"='virtual' WHERE "userId"=$1`,[f.doctorId]);
     const module=createAppointmentModule(context.core);

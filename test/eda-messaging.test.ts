@@ -322,7 +322,7 @@ test('EDA Messaging owner gives assigned doctors history and monotonic read rece
   f.advance(1000);
   const reply = await f.module.send(f.actor('send', 'doctor'), f.id, f.meta(), { content: 'doctor reply', clientMessageId: randomUUID() });
   const doctor = await f.module.history(f.actor('history', 'doctor'), f.id), patient = await f.module.history(f.actor('history'), f.id);
-  assert.deepEqual(doctor.messages.map(m=>m.content),patient.messages.map(()=> 'Message withheld for privacy'));assert.ok(doctor.messages.filter(m=>m.senderRole==='patient').every(m=>m.senderUserId===null)); assert.deepEqual(doctor.messages.map(message => message.id), [first.message.id, second.message.id, reply.message.id]);
+  assert.deepEqual(doctor.messages.map(m=>m.content),patient.messages.map(m=>m.content));assert.ok(doctor.messages.filter(m=>m.senderRole==='patient').every(m=>m.senderUserId===null)); assert.deepEqual(doctor.messages.map(message => message.id), [first.message.id, second.message.id, reply.message.id]);
   assert.equal(reply.message.senderRole, 'doctor'); assert.equal(reply.message.senderUserId, f.state().row.doctorId);
   assert.equal((await f.module.conversations(f.actor('conversations', 'doctor'))).conversations[0]!.unreadCount, 2);
   assert.equal((await f.module.conversations(f.actor('conversations'))).conversations[0]!.unreadCount, 1);
@@ -431,10 +431,10 @@ test('EDA Messaging owner rechecks the scheduled deadline after waiting for life
   assert.equal(f.state().events.length, 0); assert.equal(f.state().signals.length, 0);
 });
 
-test("doctor send and same-ID replay use the same name-masked text as history before redemption", async()=>{
+test("doctor send and same-ID replay use the same readable text as history before redemption", async()=>{
  const f=fixture(true),meta=f.meta(),input={content:"Jane Example has masakit na ulo",clientMessageId:randomUUID()};
  const sent=await f.module.send(f.actor("send","doctor"),f.id,meta,input);
- assert.equal(sent.message.content,"[Patient] has masakit na ulo");
+ assert.equal(sent.message.content,"Jane Example has masakit na ulo");
  const history=await f.module.history(f.actor("history","doctor"),f.id);
  assert.equal(history.messages[0].content,sent.message.content);
  const retry=await f.module.send(f.actor("send","doctor"),f.id,meta,input);

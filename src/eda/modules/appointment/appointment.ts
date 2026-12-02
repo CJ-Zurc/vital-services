@@ -162,7 +162,7 @@ export async function appointmentTransition(tx: PoolClient,row: AppointmentRow,s
   const action=status==="pending"||status==="pending_patient_confirmation"?"requested":status;
   await appendSqlOutbox(tx,{producer:"appointment",eventType:("vital.appointment."+action) as Parameters<typeof appendSqlOutbox>[1]["eventType"],aggregateId:row.id,
     aggregateVersion:row.version,correlationId,causationId:operationId,data:{...appointmentFactData(row,actor?.authId??null,operationId),...extra}});
-  await appendSqlOutbox(tx,{producer:"appointment",eventType:"vital.audit.requested",aggregateId:row.id,aggregateVersion:row.version,correlationId,causationId:operationId,
+  if(status!=="invalid")await appendSqlOutbox(tx,{producer:"appointment",eventType:"vital.audit.requested",aggregateId:row.id,aggregateVersion:row.version,correlationId,causationId:operationId,
     data:{auditType:status==="no_show"?"vital.appointment.completion_acknowledged":"vital.appointment."+action,actorAuthId:actor?.authId??null,resourceId:row.id,resourceType:"appointment"}});
   return {logId,changedAt};
 }

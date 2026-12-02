@@ -82,7 +82,7 @@ export function createAppointmentCompletionOwner(pool: Pool, _reads: Pick<Appoin
         const relation = (r: NonNullable<AppointmentReadSnapshot['sourceAppointment']>) => ({ ...r,
           scheduledAt: new Date(r.scheduledAt), proposedEndAt: r.proposedEndAt ? new Date(r.proposedEndAt) : null, updatedAt: new Date(r.updatedAt),
           statusLogs: r.statusLogs.map(l => ({ ...l, changedAt: new Date(l.changedAt).toISOString() })) });
-        appointments.push({ access:await appointmentAccessState(pool,row as unknown as Parameters<typeof appointmentAccessState>[1],clock()),id: row.id, version: row.version, patientId: row.patientId, doctorId: row.doctorId, patientAuthId: row.patientAuthId, doctorAuthId: row.doctorAuthId,
+        appointments.push({ canViewPatientName:true,patientNameAuthId:row.patientAuthId,access:await appointmentAccessState(pool,row as unknown as Parameters<typeof appointmentAccessState>[1],clock()),id: row.id, version: row.version, patientId: row.patientId, doctorId: row.doctorId, patientAuthId: row.patientAuthId, doctorAuthId: row.doctorAuthId,
           rating: null, canRate: false,
           disputesEnabled:process.env.VITAL_TRACE_DISPUTES_ENABLED==='true',
           reviewHold: ((row as unknown as Record<string, unknown>).reviewHold as boolean) ?? false,

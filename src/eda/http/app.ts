@@ -121,7 +121,11 @@ export function createEdaApp(core: CorePrismaClient, assertion: AssertionConfig,
     if (error instanceof DomainError) {if(error.status===429||error.status===503||/PENDING/.test(error.code))res.set('Retry-After',error.code==='MESSAGE_RATE_LIMIT'?'60':'5');res.status(error.status).json({ success: false, code: error.code, message: error.message });}
     else if (error instanceof ZodError) res.status(400).json({ success: false, code: "INVALID_INPUT", message: "Invalid request." });
     else if (typeof error === "object" && error !== null && "type" in error && error.type === "entity.too.large") res.status(413).json({ success: false, code: "BODY_TOO_LARGE" });
-    else res.status(500).json({ success: false, code: "REQUEST_FAILED", message: "VITAL request failed." });
+    else {
+      const sqlState=typeof error==='object'&&error!==null&&'code' in error&&typeof error.code==='string'&&/^[0-9A-Z]{5}$/.test(error.code)?error.code:null;
+      console.error(JSON.stringify({event:'vital.request.failed',correlationId:res.locals.actor?.correlationId??null,sqlState,operation:_req.route?.path==='/:id/no-show'?'appointment.no_show':'request'}));
+      res.status(500).json({ success: false, code: "REQUEST_FAILED", message: "VITAL request failed." });
+    }
   };
   app.use(errors);
   return app;
