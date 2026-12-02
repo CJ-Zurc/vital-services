@@ -41,3 +41,7 @@ The isolated database/integration runner was skipped. No measured PostgreSQL que
 - Seven mocked messaging Chromium journeys passed, including desktop/mobile layout, uncertain-send replay, safe error display and separate history retry.
 - Services production build, Web webpack production build, type checks and BFF ownership checks passed. Windows Web build-output permission failure required an escalated retry.
 - The isolated integration test runner was skipped because its local database/broker infrastructure is unavailable. PostgreSQL No-Show regression, measured query plans and deployed acceptance remain pending. No claim is made that the reported No-Show 500 is repaired.
+
+### No-Show repair prepared; release blocked
+
+New Core migration `202612020002_allow_no_show_command_preparation` adds the missing action while preserving existing values. The real-PostgreSQL signed preparation-to-outcome regression is authored but not executed locally (Docker unavailable). Web full suite: 388 passed. Services full suite: 576 passed, one cross-service Audit vocabulary failure, six skipped. User requested Audit remain unchanged and to wait for its owner. HO-004 blocks merging, promotion, deployment and migration execution. Draft VITAL PRs may be used for review; no deployment success is claimed.

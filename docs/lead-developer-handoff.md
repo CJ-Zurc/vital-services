@@ -2,8 +2,6 @@
 
 Last updated: 2026-12-02 (Asia/Singapore)
 
-This repository copy is a release snapshot of the shared workspace master `outputs/VITAL_Lead_Developer_Handoff.md`. Update the master first for future additions, then refresh the repository copies when publishing.
-
 This is the shared tracker for VITAL work requiring the lead developer's deployed logs, infrastructure access, configuration, migration execution, or live acceptance testing. Append future handoffs here rather than creating a separate file for every issue. Keep resolved entries and their evidence.
 
 ## Working rules
@@ -19,11 +17,15 @@ This is the shared tracker for VITAL work requiring the lead developer's deploye
 
 | ID | Handoff | Status | Needed from lead developer |
 | --- | --- | --- | --- |
-| [VITAL-HO-001](#vital-ho-001--f2f-mark-no-show-returns-http-500) | F2F Mark No-Show failure | Open | Sanitized deployed error and database/runtime checks |
+| [VITAL-HO-001](#vital-ho-001--f2f-mark-no-show-returns-http-500) | F2F Mark No-Show failure | In Progress | Confirmed CHECK-constraint mismatch; additive migration and full-path regression pending |
 | [VITAL-HO-002](#vital-ho-002--patient-search-projection-rollout) | Patient-name search migration and worker | Blocked | Approved release, Core migration/grants, initial worker population |
 | [VITAL-HO-003](#vital-ho-003--deployed-portal-and-performance-acceptance) | Portal and performance acceptance | Blocked | Compatible deployment and live/synthetic acceptance evidence |
 
+| [VITAL-HO-004](#vital-ho-004--audit-receiver-contract-blocks-release) | Audit contract gate | Blocked | Await owner fix; user requested Audit remain unchanged |
+
 ## Current source and release state
+
+Published on 2026-12-02: [Web commit 6fed8b7](https://github.com/CJ-Zurc/vital-web/commit/6fed8b7) and [Services commit e6c6c89](https://github.com/CJ-Zurc/vital-services/commit/e6c6c89), both on `fix/vital/booking-identity-performance` with upstreams set. Repository snapshots are at `docs/lead-developer-handoff.md` in each published branch. No PR, development/staging promotion, deployment or migration execution was performed.
 
 - Affected repositories: **vital-web** and **vital-services** only.
 - Current feature branch in both: `fix/vital/booking-identity-performance`.
@@ -33,13 +35,13 @@ This is the shared tracker for VITAL work requiring the lead developer's deploye
 
 ## VITAL-HO-001 — F2F Mark No-Show returns HTTP 500
 
-**Status:** Open
+**Status:** In Progress — diagnosis complete, remediation pending
 
 **Reported test:** `VITAL-F2F-07`
 
-**Owner:** Lead developer for deployed diagnostics; VITAL developer for the resulting code fix
+**Owner:** VITAL developer/agent for diagnosis and code fix; approved deployment operator for server changes
 
-**Root cause:** Not confirmed
+**Root cause:** Confirmed on staging: `appointment_command_preparations_action_check` excludes `no-show`.
 
 ### Observed failure
 
@@ -78,7 +80,8 @@ FROM pg_type t
 JOIN pg_enum e ON e.enumtypid = t.oid
 JOIN pg_namespace n ON n.oid = t.typnamespace
 WHERE t.typname = 'AppointmentStatus'
-ORDER BY n.nspname, e.enumsortorder;
+ORDER BY n.nspname, e.enumsortorder
+LIMIT 100;
 ```
 
 Use the owning deployment's log commands and container names. Repository documentation identifies the Services API and worker as `vital-eda-api` and `vital-eda-worker`; verify the deployed names first.
@@ -98,7 +101,50 @@ Use the owning deployment's log commands and container names. Repository documen
 - No payment, refund, EHR case, clinical-record unlock, or patient acknowledgment is introduced.
 - Record the proven cause, repair commit, migration/grant action if applicable, and deployed verification evidence here.
 
-**Latest result:** Awaiting sanitized deployed diagnostics. No No-Show root-cause fix is claimed.
+**Latest result (2026-12-02):** Read-only staging diagnosis confirmed the action CHECK mismatch below. No server repair or migration was executed.
+
+### Confirmed staging diagnosis — 2026-12-02
+
+SSH diagnostics are now available to the VITAL developer/agent. This inspection was read-only; code execution, POST requests, migration execution, deployment and restarts were not performed.
+
+- API, worker, Web and database were healthy. The API and worker used image digest `sha256:965056f2cd2eb3b65718ee00a1c201367109c3356fa991fb6124a1a361229258`; the API OCI revision was `60b438457a151ebb38aaf1a471e1fdc9d9d544d6`. Web OCI revision was `52d8427d6ba4083a7536c9280325085f6a4e6d90`.
+- The reported appointment still exists as **Confirmed, version 2, in_person**. Its Philippine-time slot is **2026-12-02 02:05–02:10**. No patient name or clinical text was read for this check.
+- `AppointmentStatus` already includes `no_show`. Migration `202611180001_f2f_booking` finished at `2026-11-19T09:39:27.044334+00:00`, with no rollback recorded.
+- `vital_core_api` has SELECT/INSERT/UPDATE privileges on the ten checked lifecycle/preparation tables. Active database sessions use the expected API/worker roles. A missing enum and missing checked table grants are not the cause in the inspected database.
+- Database logs contain repeated errors: `new row for relation "appointment_command_preparations" violates check constraint "appointment_command_preparations_action_check"`. Examples are `2026-12-01 18:17:44.576 UTC` and `18:17:53.003 UTC` (**December 2, 02:17:44 / 02:17:53 Philippine time**). These log lines identify the constraint but do not include a request correlation ID.
+- Live `pg_get_constraintdef` confirms the allowed actions are `approve`, `follow-up`, `reject`, `reschedule`, `decline-reschedule`, `accept-reschedule`, `cancel`, `complete`, `schedule.write`, and `blocks.write`. **`no-show` is absent.**
+
+**Failure path:** Web prepares the `no-show` command before submitting its outcome. Services accepts that action in its input schema, but PostgreSQL rejects the preparation INSERT. The request fails before the No-Show outcome handler can transition the appointment. This explains the HTTP 500 and unchanged Confirmed status.
+
+**Why earlier tests missed it:** In-memory fixtures do not enforce PostgreSQL CHECK constraints. The newly supplied PostgreSQL outcome test invokes the outcome owner directly, so it also bypasses command preparation. A regression must cover preparation followed by No-Show, using actual migrated PostgreSQL and the signed Web/API path where feasible.
+
+### Proposed remediation — NOT executed
+
+Add a **new additive Core migration**. Do not edit the historical `202610160003_appointment_command_preparations` migration, delete preparations, reset the database, or bypass command preparation. Preserve every existing allowed action and add `no-show`.
+
+Exact proposed migration SQL for review:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+ALTER TABLE public.appointment_command_preparations
+  DROP CONSTRAINT appointment_command_preparations_action_check;
+ALTER TABLE public.appointment_command_preparations
+  ADD CONSTRAINT appointment_command_preparations_action_check
+  CHECK (action IN (
+    'approve', 'follow-up', 'reject', 'no-show',
+    'reschedule', 'decline-reschedule', 'accept-reschedule',
+    'cancel', 'complete', 'schedule.write', 'blocks.write'
+  ));
+COMMIT;
+```
+
+This is a proposal, not an instruction to execute ad-hoc DDL. Package it as a reviewed migration and apply through the owning, approved deployment/migration lifecycle. No server-side command containing this change was run.
+
+Add actual-database coverage for: valid preparation → No-Show commit; matching preparation and command retries; invalid actions still rejected; foreign actors and stale versions denied; early attempts and pending reschedules denied; one log/outcome on repeated confirmation. Verify the deployed patient/doctor view after the approved migration.
+
+The staging-diagnostics skill requires stopping when a server change is identified: “If a diagnosis proves that a server-side change is needed, stop and give the user the exact proposed command. Do not execute it.”
 
 ## VITAL-HO-002 — Patient search projection rollout
 
@@ -138,7 +184,7 @@ It creates `patient_directory_state` and `patient_directory_entries`. Entries co
 
 Verify initial population, global name search, membership scoping, Auth outage recovery, worker restart, and the absence of patient emails or clinical text in the projection/logs. Record migration state, runtime-role verification and published-generation evidence.
 
-**Latest result:** Source and worker regressions pass; migration and live worker acceptance remain pending.
+**Latest result (2026-12-02):** Source and worker regressions pass. Read-only staging metadata confirms the patient-directory table is absent and its migration is not recorded. The API still runs the earlier revision, so this is expected pending rollout, not evidence of a new deployed search bug. Migration and live worker acceptance remain pending.
 
 ## VITAL-HO-003 — Deployed portal and performance acceptance
 
@@ -164,14 +210,24 @@ Verify initial population, global name search, membership scoping, Auth outage r
 - Type checks, Services production build, Web webpack production build and BFF ownership checks passed. Static inventory reviewed 191 routes; this is not deployed contract parity.
 - Isolated PostgreSQL integration execution, measured query plans and full deployed acceptance remain pending.
 
-**Latest result:** Local source/mocked verification only. Not yet verified against deployed services.
+**Latest result (2026-12-02):** Local source/mocked verification remains the feature evidence. Read-only staging inspection verified healthy API, worker, Web and database containers, but the feature revisions are not deployed. No booking, payment or outcome mutation was attempted. Full workflow/performance acceptance remains pending.
+
+## VITAL-HO-004 — Audit receiver contract blocks release
+
+**Status:** Blocked
+
+**Owner:** BGH Audit Logs maintainer. User explicitly requested keeping Audit unchanged and waiting for its owner.
+
+The complete Services suite has 576 passes, 6 skipped database/integration checks and one failure: publisher vocabulary parity. A read-only comparison with Audit development confirms that VITAL's active `vital.appointment.appeal_started` and `vital.appointment.invalid` actions are not accepted there. This is separate from the No-Show database CHECK failure. No Audit files, events, checks or delivery semantics were changed to bypass it.
+
+No feature/development/staging merges or server changes may proceed while the required check is red. After the owner resolves the contract, refresh reviewed sources, rerun the full suite and isolated PostgreSQL/mTLS preparation regression, then resume the approved paired release and synthetic acceptance. The new No-Show migration is prepared locally but not applied.
 
 ## Template for future handoffs
 
 Copy this section, assign the next unused ID, and add it to the index:
 
 ```markdown
-## VITAL-HO-004 — Short actionable title
+## VITAL-HO-005 — Short actionable title
 
 **Status:** Open
 **Owner:** Responsible developer/service owner
@@ -190,3 +246,9 @@ Copy this section, assign the next unused ID, and add it to the index:
 
 Cause, repair/release references, verification date and remaining limitations.
 ```
+
+### Implementation update — release held for Audit owner
+
+Prepared migration `202612020002_allow_no_show_command_preparation` and a PostgreSQL/mTLS regression exercising preparation before No-Show, including replay and denial paths. The workspace automated-test registry was updated. Preserved Web development commit `8d1dbdf` through a non-destructive feature merge.
+
+Verification: Web full suite 388/388 passed; Services full suite 576 passed, 1 Audit contract failure, 6 skipped; nine paired route checks, lint/type checks and both production builds passed. Local Docker engine remains unavailable, so the new PostgreSQL regression has not executed. No shared-server test suite was run. No migration, deployment, staging promotion or real appointment change was performed. Further release work awaits HO-004.
