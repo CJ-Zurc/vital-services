@@ -138,7 +138,7 @@ const reviewedHashes = Object.freeze({
   'app/api/auth/google/url/route.ts': '917968f13f9a262a5d28a402a71df86e2cdcd4ed957f6b4a6e990524b0ede8b0',
   'app/api/auth/login/resend/route.ts': '4c077d838874ea152c83e59927aef14248b38c4524efbbd7151acefbfd4242cd',
   'app/api/auth/login/route.ts': 'db366d0fe82e01cd8c5297f3df4f24b34abf2c65cb411b6a220e182485b62342',
-  'app/api/auth/logout/route.ts': '24a26c0afb0cc7fecfa9218dbaf3a17404a2b63f20bd339b5160e0ada018a725',
+  'app/api/auth/logout/route.ts': '55bce8a2d3d341fe8492a64cc15381d5c0dcc9675a9548698e9ba532d640a4ac',
   'app/api/auth/me/password/route.ts': 'f9cb254895ae80c2adb4afd469f5617b69f57287b38b0b5fec0daf217b200ec5',
   'app/api/auth/me/profile-picture/route.ts': '48ae52ddbff896023428b1390ebb91e63888b4cb6b50bdd1a319ab35c2350dc3',
   'app/api/auth/me/route.ts': 'd51e7b3b0f899ce09846c13152c456c79a4ece77eb703e752e8ab3362857d491',
@@ -195,17 +195,17 @@ const reviewedHashes = Object.freeze({
   'app/api/patient/appointments/[appointmentId]/decline-reschedule/route.ts': '77e224e1b5f3493115b46d76b98bef327b42ca92e60fd8af73d07cbd6c76ea09',
   'app/api/patient/appointments/[appointmentId]/payment/route.ts': 'b516b950696f54d62381ed0fdfdfddc54427e264b1785bf26ac2d7016185a526',
   'app/api/patient/appointments/[appointmentId]/reschedule/route.ts': '77e224e1b5f3493115b46d76b98bef327b42ca92e60fd8af73d07cbd6c76ea09',
-  'app/api/patient/appointments/[appointmentId]/vitals/route.ts': '0d3a71e60337f6607b678adba8bd3b858c814d006729a71cd25f8b2108f456d3',
+  'app/api/patient/appointments/[appointmentId]/vitals/route.ts': '792cfbfcf793bed9cee4f68b4308fa65946c0dc08edab78f2e851c67f171a162',
   'app/api/patient/appointments/route.ts': '9c1a688d9237d21063a3998fac4c82a8b2c8be7ba2bbedc453662c3e25a68ef1',
   'app/api/patient/dashboard/route.ts': '2b794449aecdd21865684e890b9add1e5b196c46a31f81b5ac842aabb2fb33e2',
   'app/api/patient/doctors/[doctorId]/availability/route.ts': '94b253ca9f5d600e2c6f6402ea85ad3d8953050d72cf13ff5f5acecce93d00a6',
   'app/api/patient/doctors/route.ts': '62310fa9c2d8e19957698f861d7e2902c2edfaed3bf527d1b4f88f5ca08b25c1',
   'app/api/patient/documents/[documentType]/[documentId]/file/route.ts': '286bcfa82acadbbfaa1b6bfb428586b944842e84602adfeebc39922ebe9fd5aa',
   'app/api/patient/documents/route.ts': '70b63e78117acacfb4accb12c8c1db5e40793309887f06a8eac04d38947972d4',
-  'app/api/patient/ehr-access/end-session/route.ts': 'e3a198806194934c2c61772e024291adc3e91491b2ca1b4d4673d65579195b7c',
-  'app/api/patient/ehr-access/face-capture-sessions/[sessionId]/complete/route.ts': '24ba6af703e227548d725a714c56cbed13c5b3fb7cf20b0491ef99136f67ba47',
-  'app/api/patient/ehr-access/face-capture-sessions/route.ts': '91d41fd989a9c4ea99f957228c56a2060ae0dd8b403b4d05178cf3a54b278bf4',
-  'app/api/patient/ehr-access/session/route.ts': '3f3898d3c3bce45fb96e2b81b340f9b7d3759db51a56aa540871ce3690e34d71',
+  'app/api/patient/ehr-access/end-session/route.ts': '792cfbfcf793bed9cee4f68b4308fa65946c0dc08edab78f2e851c67f171a162',
+  'app/api/patient/ehr-access/face-capture-sessions/[sessionId]/complete/route.ts': '792cfbfcf793bed9cee4f68b4308fa65946c0dc08edab78f2e851c67f171a162',
+  'app/api/patient/ehr-access/face-capture-sessions/route.ts': '792cfbfcf793bed9cee4f68b4308fa65946c0dc08edab78f2e851c67f171a162',
+  'app/api/patient/ehr-access/session/route.ts': '221de37598f33105b35b3fc22a75014a7e98364b66bdad5ba4a9777ff2f4ce76',
   'app/api/patient/ehr-record-notice/route.ts': '5e70d6c57791b9d92941ad5f725391b7318f3e51df3cfa12fee88bc950325873',
   'app/api/patient/files/[recordId]/file/route.ts': '286bcfa82acadbbfaa1b6bfb428586b944842e84602adfeebc39922ebe9fd5aa',
   'app/api/patient/files/route.ts': '41f32e2993c23fead0a78700816755935ac496bc7dc0818b502941478705bdc0',
@@ -251,8 +251,8 @@ const reviewedHashes = Object.freeze({
   'lib/eda/appointment-compatibility.ts': 'a82e5f71bebc8abc28e59fa7d56a53955c64eb3872ff7d7ed4ef7f0a2dcc5fdb',
   'lib/eda/appointment-extras-bff.ts': '273b95acec463155adf255144a1a4bbb78f805e4ce368d26d2fe6d4a2f0ac5ab',
   'lib/eda/appointment-paths.ts': 'cb578c76859b8d28733be1af721930c460a84f309348cd8ea9ae6f8a46522282',
-  'lib/eda/appointment-read-bff.ts': 'da03640f1abc005dabef93bf763709d5707161438c1bec6426b1b51c9267f25f',
-  'lib/eda/appointment-read-dto.ts': '11181b7388ef20722c8111436395442192eb9c318df29c93bac2202d7bf291be',
+  'lib/eda/appointment-read-bff.ts': '409f1a66d68ed9a70f93be1074f81c8e943c01292b9fda09a9671c1ede8f8a49',
+  'lib/eda/appointment-read-dto.ts': 'ac1595bf663c7bf20b9a1367baaa21c43c692fac63cf29a5106a6aad13599f27',
   'lib/eda/candidate.ts': '94f79ef985d6ff3301f3c902871b912d77229039bcbcc8d8ea56c7625b649115',
   'lib/eda/completion-bff.ts': '77df5538e99fbe17289781c66447877c1cabfb97e996f56261d0735f07aa3da9',
   'lib/eda/completion-consent-list.ts': '7dad713da1ae78a1d6efeaf2ea8722ef9ce4c8443db4e3201e61382185996175',
@@ -290,7 +290,7 @@ const reviewedHashes = Object.freeze({
   'lib/eda/profile-registration.ts': '07ca27c21521d8a57ea3937d1081688e5719d82be92ab678d2d5b0afccde69f3',
   'lib/eda/profile.ts': '675dcb211b0e8c66e1198719ee86d57d467ec3d8eb5168dcc3bfb40b8e59a398',
   'lib/eda/public-registration.ts': '7edf5c637ab3916e182693b9fd7b02e4173c61b775a36fb62bd5524e3d64ce6b',
-  'lib/eda/records-bff.ts': '0e786ca3369c67caa776ea81955c6d916620ed35c44d697881de9195e4a15c1d',
+  'lib/eda/records-bff.ts': 'fdab478feadc7db97fb551f56cb68d1777251e8123eb8b180dd818eb2fa252aa',
   'lib/eda/records-composition.ts': 'd6d1fbd8c967eabea562ed1288a3023478043c426be99bfacdddec9259005aee',
   'lib/eda/records-dto.ts': 'a3bb99ac73bd619682d4bb127bef7af8cea1f1c5fb3480761cfad9c36394d060',
   'lib/eda/records-pages.ts': 'f2388350181fda90fad0d33a3ad9876dc69d4ff082cb6845c7bc8295ecbe3f18',
@@ -301,20 +301,20 @@ const reviewedHashes = Object.freeze({
   'lib/eda/stream-bff.ts': '2fa4d988f94763e0876d4b4995c843c155846c1a61dd96ad537fed6ed01e32c7',
   'lib/eda/stream-transport.ts': 'ada0197f643603eb27a9659728a2629b0301ea96e81477afa5b737730037fd5d',
   'lib/eda/transport.ts': '12f49bf8148ef64ba1dd3398f266c2473b9f6bdec0495836a37e6c97c940c797',
-  'app/api/internal/vital/readiness/route.ts': 'b7ffb181f5babb03300373584259088eb10b1d57494b09f579d93aa5183a0877',
+  'app/api/internal/vital/readiness/route.ts': 'c066a613626e5f1c1823000e40b0349099478f841d593ae571a28fc47fc31a81',
   'tests/eda-readiness.test.ts': 'a37c0db033d0143465be8faf2472406e4a4ed75cb86000c6947ee1591cb2c16a',
   'lib/eda/video-cookie.ts': 'eb9a0292fa6fc35c3fd1a70a8f12d9cb54a5d2f7eed15b4834b8adf8e92e5936',
   'lib/eda/video-bff.ts': '14f59d92824b23e42e6d5783396c0e197d993be776a7bbe460c29b8dacee5882',
   'lib/eda/video-dto.ts': 'fe28111406ccb0867fb25f4a259c664ad4fe9d2334423ad36f7663193a437934',
   'lib/eda/video-paths.ts': 'f2f77f9361e32380196ae336d818ca19572ba599f04095e89bef5e73873cf5ff',
   'lib/eda/video.ts': 'e8239e4f2de13699a852830208df5c92b6a891fdbebc28589eeda985c9c4728f',
-  'lib/ehr-biometric.ts': 'ba0188af749c9f22b46aefb9d6807d2497459f3f73f73d0dc99338226babfaf6',
+  'lib/retired-clinical-feature.ts': '33f5e97663e166c36d0675e26572bac74d9de133e0d101a4270a6e3d0832932f',
   'lib/ehr-integration.ts': '42653855fc0680810d0e7db09338f615de7a51bb586a937b69bc9bc06b333231',
   'lib/env.ts': '14f94a1cd0702ae7607c2a8de43838cfee0f57d667ee615c7b5e4015c9a0f704',
-  'lib/errors.ts': '3af29e8fff35615cc90fc5e80b45ab0c4b055d78b9ecaea50e2272d5d2ad9b72',
+  'lib/errors.ts': '16f055ba5e28104c9769a05f4b050728170a62eb10d1fc4092a7d6bf94f51c29',
   'lib/form-validation.ts': '9f7ae3115b8c8d8f2fd5d9920eb57fe434c967f3993813bb26d5ba9a1e3469c5',
   'lib/gateway-actor.ts': '620521eeac45bd4b96ed0512b214bf46dc730d83aac4258a10fad6041c651cbe',
-  'lib/gateway.ts': 'bf68e0cd9e19610edaeb517e70700c5566970903392f5284cc6a3ff8969a77d1',
+  'lib/gateway.ts': '3fe5ab53477cc7a7a7a071b170d3c9d4a46f60d6bfac575fbe7ec109ab73b502',
   'lib/integration-api.ts': '28c82016ae6464c923b682d988fc8275f84deb8445ed8cd98c37daed5838f679',
   'lib/internal-auth.ts': '246c4562bd5d4ddf35b2366f49c5124b01781d8ebd81e8b91f21bcc0fa1a73aa',
   'lib/jwt.ts': 'acb2d4cb6353e2468244997729abe9d838e6677023ce9cc0a0509cfe2bd394d7',
@@ -339,7 +339,7 @@ const reviewedHashes = Object.freeze({
   'lib/useAuthStore.ts': 'df13c11221360a3eaf70baa3f40150c50813fde91ecd660723ed7e1a5d16b946',
   'tests/admin-management.test.ts': '35618c7f1c28586b85b6d58c90c4bf2ff0675b5dc269de7101129f9f4cbf7074',
   'tests/allergies.test.ts': '7f57fecb3c9f0a3a8d9389ababb33e9ef3b33d3e884b02bbcaf30cfc176038ac',
-  'tests/appointment-error-safety.test.ts': '8f657aa7bd8394480e71c527e9039bffe8510590948bf6258f5c09073769c292',
+  'tests/appointment-error-safety.test.ts': '33ed2035dde6ee97fedfe0331b55d4bdfbee0a53d221c2692bd1c2b77b2dea01',
   'tests/appointment-lifecycle.test.ts': '94505bc74cce68ebfe7b86bbfcab106676a716d5fd8cc072afbe82e15551460f',
   'tests/auth-policy.test.ts': '94bfa63ef1a88a89d38704ffb9bf199a18d3141cae0944f790ee325a24c278ec',
   'tests/bff-auth.test.ts': '4cdbeee72c81a075051c57c73a081ed9299c289d566c0bf4f2ccbf54b901774f',
@@ -368,7 +368,7 @@ const reviewedHashes = Object.freeze({
   'tests/eda-video-transport.test.ts': '2259404aca880daadfc6d48244276c95fb4a526c0653f977a0a463bf56748517',
   'tests/eda-video.test.ts': 'f40eadb13b742a6787ffaa013a0f6e9e06ce49bb870863a690a348fdd2505727',
   'tests/eda-bff-ownership.test.ts': '3981a10d60aaccda56fdb205175d5d9d42b9fe1819edfe0ed8b5ae481502385b',
-  'tests/ehr-biometric.test.ts': '9271eb1e12c930c38c68e06edfb4adc5d556355b13dee00972f8884277de2b80',
+  'tests/ehr-biometric.test.ts': '9d8c6c46253fa61d32492425e0e48215a8bbe83d182cbc7968f10ffb72459d86',
   'tests/health-records-route.test.ts': '16fc6314dac832a453d6192edbfe9daaeeca4522b3047b3313c15efeba42be0c',
   'tests/helpers/appointment-preparation.ts': '56323a7cdffaaf2a62703683f338d95c3e01ad248f279218869b34c44f1a78ca',
   'tests/integration-api.test.ts': '004b75e8f3217b0bb2a1c05c7b5ce8d2c4f3e81af35fd5b2f69287e2c3f6f64c',
@@ -547,9 +547,7 @@ const families = {
     tests: ['auth-policy.test.ts', 'bff-auth.test.ts', 'cookies.test.ts', 'session-response.test.ts', 'sso-session.test.ts'],
     request: 'route-local Auth fields; upstream owns identity/OTP/password/refresh validation', response: 'Gateway Auth result adapted by wrapper; sessions requiring a password change defer VITAL profile setup until the updated session is restored',
     statuses: [200, 202, 400, 401], deps: ['Gateway', 'UHSE_AUTH', 'Services Profile when materializing a VITAL session'], flags: [] },
-  ehr: { owner: 'EHR via Gateway; Web step-up proxy', entry: 'lib/ehr-biometric.ts', dispatch: 'patientAccessProxy',
-    files: ['lib/gateway.ts', 'lib/cookies.ts'], tests: ['ehr-biometric.test.ts'], request: 'patient step-up session/face-capture request; upstream validates clinical biometric contract',
-    response: 'EHR access response and step-up cookies; multipart capture proxy where selected', statuses: [200], deps: ['Gateway/EHR biometric step-up'], flags: [] },
+  ehr: { owner:'Web authenticated clinical retirement',entry:'lib/retired-clinical-feature.ts',dispatch:'retiredClinicalFeature',files:['lib/auth.ts'],tests:['ehr-biometric.test.ts'],request:'Canonical authenticated session; no EHR forwarding',response:'410 CLINICAL_FEATURE_RETIRED',statuses:[401,410,503],deps:['Gateway/Auth session'],flags:[] },
   analytics: { owner: 'BGH_ANALYTICS via Gateway', entry: 'lib/gateway.ts', dispatch: 'gatewayAnalytics', files: [], tests: ['eda-remaining-owners.test.ts'],
     request: 'admin session; dashboard forwards query; refresh uses POST with system/correlation headers', response: 'upstream analytics payload; refresh202 not completed batch', statuses: [200, 202], deps: ['Gateway/Analytics'], flags: [] },
   export: { owner: 'Services Completion analytics export', entry: 'lib/eda/completion-export.ts', dispatch: 'targetCompletionExport', files: ['lib/eda/completion-dto.ts'], tests: ['eda-completion-aggregates.test.ts'],
@@ -683,7 +681,6 @@ GET /api/patient/records/operations/[operationId]
 GET /api/patient/health-records
 POST /api/patient/health-records/[section]
 GET /api/patient/health-records/catalogs/[catalog]
-POST /api/patient/appointments/[appointmentId]/vitals
 GET /api/doctor/patients
 GET /api/doctor/patients/[patientId]/record
 POST /api/doctor/patients/[patientId]/snapshot
@@ -772,10 +769,11 @@ POST /api/auth/me/profile-picture gatewayUploadMyProfilePicture
 POST /api/doctor/profile/picture gatewayUploadMyProfilePicture
 `);
 add('ehr', `
+POST /api/patient/appointments/[appointmentId]/vitals
 GET /api/patient/ehr-access/session
 POST /api/patient/ehr-access/end-session
 POST /api/patient/ehr-access/face-capture-sessions
-POST /api/patient/ehr-access/face-capture-sessions/[sessionId]/complete patientFaceCaptureProxy`);
+POST /api/patient/ehr-access/face-capture-sessions/[sessionId]/complete`);
 add('intelligence', `GET /api/admin/analytics/patterns
 GET /api/admin/analytics/dashboard
 POST /api/admin/analytics/batches/refresh`);

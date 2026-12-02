@@ -91,10 +91,10 @@ function fixture(){
       return sql.includes('COUNT(*)')?done([{total:docs.length}]):done(docs.map(d=>({...d,state:'processing',assetVersion:0})));
     }
     if(sql.includes('FROM records_documents WHERE "supersedesId"'))return done([...state.documents.values()].filter(row=>row.supersedesId===args[0]));
-    if(sql.startsWith('UPDATE records_documents SET "supersedesId"')){state.documents.get(String(args[0])).supersedesId=args[1];return done([],1);}
+    if(sql.startsWith('UPDATE records_documents SET "supersedesId"')){throw new Error('immutable_record_documents: updates forbidden');}
     if(sql.includes('FROM records_documents')&&sql.includes('SELECT'))return done(args[0]===patientId?[...state.documents.values()].filter(d=>!args[1]||d.issuedAt<=args[1]):state.documents.has(String(args[0]))?[state.documents.get(String(args[0]))]:[]);
     if(sql.includes('FROM records_file_assets')&&sql.includes('SELECT'))return done(sql.includes('WHERE id=')?(state.assets.has(String(args[0]))?[state.assets.get(String(args[0]))]:[]):[...state.assets.values()].filter(a=>a.kind==='upload'&&a.state==='ready'&&a.createdAt<=(args[1] as Date)));
-    if(sql.includes('INSERT INTO records_documents')){state.documents.set(String(args[0]),{id:args[0],patientId:args[1],doctorId:args[2],appointmentId:args[3],kind:args[4],accessCode:args[5],protectedPayload:JSON.parse(String(args[6])),assetId:args[7],issuedAt:args[8]});return done([],1);}
+    if(sql.includes('INSERT INTO records_documents')){state.documents.set(String(args[0]),{id:args[0],patientId:args[1],doctorId:args[2],appointmentId:args[3],kind:args[4],accessCode:args[5],protectedPayload:JSON.parse(String(args[6])),assetId:args[7],issuedAt:args[8],supersedesId:args[9]??null,correctionReason:args[10]??null});return done([],1);}
     if(sql.includes('INSERT INTO records_file_assets')){const upload=sql.includes("'upload'");state.assets.set(String(args[0]),upload?{id:args[0],patientId:args[1],kind:'upload',version:0,state:'quarantine',protectedPayload:JSON.parse(String(args[2])),objectKey:args[3],contentHash:args[4],mimeType:args[5],byteLength:args[6],createdAt:new Date(now)}:
       {id:args[0],patientId:args[1],appointmentId:args[2],kind:args[3],version:0,state:'processing',protectedPayload:JSON.parse(String(args[4])),objectKey:args[5],mimeType:'application/pdf',byteLength:0,createdAt:args[6]});return done([],1);}
     if(sql.includes('SELECT state,attempts FROM record_operations'))return done(state.operations.has(String(args[0]))?[state.operations.get(String(args[0]))]:[]);

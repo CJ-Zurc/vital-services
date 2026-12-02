@@ -207,8 +207,8 @@ export function createRecordsModule(pool:Pool,config:RecordsConfig,clock=Date.no
         const doctor=(await tx.query<{prcLicense:string|null}>(`SELECT "prc_license" AS "prcLicense" FROM vital_doctors WHERE "userId"=$1 AND "authId"=$2 FOR UPDATE`,[w.doctorId,actor.authId])).rows[0];
         if(!doctor?.prcLicense?.trim())recordsDenied(409,'SIGNING_PROFILE_REQUIRED');
         if(!doctor||parties.doctorLicense!==(doctor.prcLicense??''))recordsDenied(409,'RECORDS_DOCTOR_PROFILE_CHANGED');
-        const clinicalData=w.kind==='medical-certificate'&&!(data as {consultationDate?:string|null}).consultationDate&&appointment?
-          {...data,consultationDate:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(appointment.scheduledAt)}:data;
+        const clinicalData=w.kind==='medical-certificate'&&!(data as {consultationDate?:string|null}).consultationDate?
+          {...data,consultationDate:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(appointment?.scheduledAt??new Date(clock()))}:data;
         let demographics:Record<string,unknown>={};
         if(appointment){const saved=(await tx.query('SELECT s.id,s."protectedPayload" FROM records_snapshots s JOIN records_episode_grants g ON g."snapshotId"=s.id WHERE g."appointmentId"=$1 AND s."patientId"=$2',[appointment.id,w.patientId])).rows[0];
           if(saved){const snapshot=unprotectPayload<{ehr?:{patient?:Record<string,unknown>}}>(config.keyring,payloadBinding(w.patientId,saved.id,'snapshot.v1'),saved.protectedPayload);const patient=snapshot.ehr?.patient;
@@ -222,8 +222,7 @@ export function createRecordsModule(pool:Pool,config:RecordsConfig,clock=Date.no
         const filePayload=protectPayload(config.keyring,payloadBinding(w.patientId,assetId,"file.v1"),{documentId:id});
         await tx.query(`INSERT INTO records_file_assets (id,"patientId","appointmentId",kind,version,state,"protectedPayload","objectKey","mimeType","byteLength","createdAt")
           VALUES($1,$2,$3,$4,0,'processing',$5::jsonb,$6,'application/pdf',0,$7)`,[assetId,w.patientId,appointmentId,w.kind,JSON.stringify(filePayload),"quarantine/records/"+assetId+".pdf",issuedAt]);
-        await tx.query(`INSERT INTO records_documents (id,"patientId","doctorId","appointmentId",kind,"accessCode","protectedPayload","assetId","issuedAt") VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)`,[id,w.patientId,w.doctorId,appointmentId,w.kind,accessCode,JSON.stringify(payload),assetId,issuedAt]);
-        if(correction.supersedesId)await tx.query('UPDATE records_documents SET "supersedesId"=$2::uuid,"correctionReason"=$3 WHERE id=$1::uuid',[id,correction.supersedesId,correction.correctionReason]);
+        await tx.query(`INSERT INTO records_documents (id,"patientId","doctorId","appointmentId",kind,"accessCode","protectedPayload","assetId","issuedAt","supersedesId","correctionReason") VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10::uuid,$11)`,[id,w.patientId,w.doctorId,appointmentId,w.kind,accessCode,JSON.stringify(payload),assetId,issuedAt,correction.supersedesId??null,correction.correctionReason??null]);
         await tx.query(`INSERT INTO record_operations (id,"resourceId","actorAuthId","patientId",kind,state,version,attempts,"nextAttemptAt","createdAt","updatedAt") VALUES($1,$2,$3,$4,'artifact','pending',0,0,NOW(),NOW(),NOW())`,[meta.operationId,assetId,actor.authId,w.patientId]);
         await tx.query(`UPDATE records_workflows SET state='committed',"resourceId"=$2,"receiptMetadata"=$3::jsonb,"commitOperationId"=$4,"updatedAt"=NOW() WHERE id=$1::uuid`,[w.id,id,JSON.stringify(evidence.metadata),meta.operationId]);
         await appendSqlOutbox(tx,{producer:"records",eventType:"vital.records.artifact.requested",aggregateId:assetId,aggregateVersion:0,correlationId:actor.correlationId,causationId:meta.operationId,data:{assetId,operationId:meta.operationId}});

@@ -316,9 +316,10 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       return {doctor,slots:[],dateBlocks:[],meta:result.meta,collection:query.collection};
     }
     const result=await slots(actor,id,pageArgs,true),calendar=[];
+    const ownPending = new Set((await pool.query<{scheduleSlotId:string}>(`SELECT "scheduleSlotId" FROM appointments WHERE "patientId"=(SELECT "userId" FROM vital_patients WHERE "authId"=$1) AND "scheduleSlotId"=ANY($2::text[]) AND status='pending'`,[actor.authId,result.items.map(s=>s.id)])).rows.map(r=>r.scheduleSlotId));
     for(const s of result.items){
       const isBlocked=false;
-      calendar.push({...s,isBlocked,isSelectable:s.isSelectable&&!isBlocked});
+      calendar.push({...s,hasOwnPendingRequest:ownPending.has(s.id),isBlocked,isSelectable:s.isSelectable&&!isBlocked&&!ownPending.has(s.id)});
     }
     if(await calendarRevision(id)!==result.meta.calendarRevision)throw new DomainError(409,'APPOINTMENT_READ_SNAPSHOT_CHANGED','Calendar changed during composition.');
     await membership(pool,actor,'patient');return {doctor,slots:calendar,dateBlocks:[],meta:result.meta,collection:query.collection};
