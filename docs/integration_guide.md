@@ -125,3 +125,5 @@ See [Xendit setup and lead handoff](xendit-checkout-migration.md) for the primar
 Cards/GCash test checkout, callback authentication, additive persistence and paired
 rollout. Maya callback admission is retired (410). Existing history is preserved;
 refund automation and live activation remain excluded.
+
+See [v6 PDF-only fixes](v6-portal-records.md) for retired features, duplicate-request state, immutable document corrections and the Records media configuration handoff.
