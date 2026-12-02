@@ -65,3 +65,5 @@ rollout. Maya callback admission is retired (410). Existing history is preserved
 refund automation and live activation remain excluded.
 
 See [booking, names, pagination and F2F investigation](booking-identity-performance-status.md).
+
+See [v6 PDF-only fixes](v6-portal-records.md) for retired features, duplicate-request state, immutable document corrections and the Records media configuration handoff.
