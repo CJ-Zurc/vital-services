@@ -42,6 +42,12 @@ The isolated database/integration runner was skipped. No measured PostgreSQL que
 - Services production build, Web webpack production build, type checks and BFF ownership checks passed. Windows Web build-output permission failure required an escalated retry.
 - The isolated integration test runner was skipped because its local database/broker infrastructure is unavailable. PostgreSQL No-Show regression, measured query plans and deployed acceptance remain pending. No claim is made that the reported No-Show 500 is repaired.
 
-### No-Show repair prepared; release blocked
+### No-Show repair prepared; dedicated audit retirement
 
-New Core migration `202612020002_allow_no_show_command_preparation` adds the missing action while preserving existing values. The real-PostgreSQL signed preparation-to-outcome regression is authored but not executed locally (Docker unavailable). Web full suite: 388 passed. Services full suite: 576 passed, one cross-service Audit vocabulary failure, six skipped. User requested Audit remain unchanged and to wait for its owner. HO-004 blocks merging, promotion, deployment and migration execution. Draft VITAL PRs may be used for review; no deployment success is claimed.
+Migration `202612020002_allow_no_show_command_preparation` and the signed PostgreSQL regression remain prepared and unexecuted locally because Docker is unavailable. The previous Audit-owner hold is superseded by the user's decision to retire only the two dedicated `appeal_started` and `invalid` centralized Audit intents/catalog entries. TRACE delivery, local status history, domain events and all other Audit behavior remain intact. Existing persisted events are unchanged; BGH Audit Logs remains unchanged.
+
+Focused Services tests: 55 passed, including strict Audit parity. Web lint: zero errors (67 existing warnings). Eight mocked Chromium checks passed, including calendar month navigation/restoration and messaging at desktop/mobile widths. Full-suite/build results are recorded in the paired PRs. The calendar PR check was repaired without lint suppression. Isolated PostgreSQL execution, migrations and deployed acceptance remain pending. No merges, promotions or server changes occurred in this repair.
+
+Full repair verification: Services 579 passed / 6 integration skips, production build and lint passed; Web 388 passed. Default Web Turbopack build failed locally while starting its PostCSS child process on Windows; webpack build is checked separately. No isolated PostgreSQL success is claimed.
+
+Final checks: Web webpack production build passed; all nine paired route-contract tests passed. Default Turbopack remains a local Windows tooling limitation.

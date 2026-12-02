@@ -21,7 +21,7 @@ This is the shared tracker for VITAL work requiring the lead developer's deploye
 | [VITAL-HO-002](#vital-ho-002--patient-search-projection-rollout) | Patient-name search migration and worker | Blocked | Approved release, Core migration/grants, initial worker population |
 | [VITAL-HO-003](#vital-ho-003--deployed-portal-and-performance-acceptance) | Portal and performance acceptance | Blocked | Compatible deployment and live/synthetic acceptance evidence |
 
-| [VITAL-HO-004](#vital-ho-004--audit-receiver-contract-blocks-release) | Audit contract gate | Blocked | Await owner fix; user requested Audit remain unchanged |
+| [VITAL-HO-004](#vital-ho-004--audit-receiver-contract-blocks-release) | Dedicated audit retirement | Ready for Verification | Two dedicated VITAL audit emissions removed by user decision; Audit unchanged |
 
 ## Current source and release state
 
@@ -30,7 +30,7 @@ Published on 2026-12-02: [Web commit 6fed8b7](https://github.com/CJ-Zurc/vital-w
 - Affected repositories: **vital-web** and **vital-services** only.
 - Current feature branch in both: `fix/vital/booking-identity-performance`.
 - Delivery authorized: commit and publish these feature branches only. No development/staging promotion, deployment or migration execution is included.
-- Detailed source notes: [Services implementation status](https://github.com/CJ-Zurc/vital-services/blob/fix/vital/booking-identity-performance/docs/booking-identity-performance-status.md) and [Web implementation status](https://github.com/CJ-Zurc/vital-web/blob/fix/vital/booking-identity-performance/docs/booking-identity-performance-status.md).
+- Detailed source notes: [Services implementation status](../vital-services/docs/booking-identity-performance-status.md) and [Web implementation status](../vital-web/docs/booking-identity-performance-status.md).
 - Existing older handoffs remain historical references; their payment/provider assumptions must not be treated as current instructions.
 
 ## VITAL-HO-001 — F2F Mark No-Show returns HTTP 500
@@ -214,13 +214,15 @@ Verify initial population, global name search, membership scoping, Auth outage r
 
 ## VITAL-HO-004 — Audit receiver contract blocks release
 
-**Status:** Blocked
+**Status:** Ready for Verification
 
-**Owner:** BGH Audit Logs maintainer. User explicitly requested keeping Audit unchanged and waiting for its owner.
+**Owner:** VITAL Services. The user's latest decision supersedes the earlier wait for the Audit owner.
 
-The complete Services suite has 576 passes, 6 skipped database/integration checks and one failure: publisher vocabulary parity. A read-only comparison with Audit development confirms that VITAL's active `vital.appointment.appeal_started` and `vital.appointment.invalid` actions are not accepted there. This is separate from the No-Show database CHECK failure. No Audit files, events, checks or delivery semantics were changed to bypass it.
+Removed the dedicated centralized Audit intents and publisher catalog entries for `vital.appointment.appeal_started` and `vital.appointment.invalid`. TRACE dispute delivery, appointment status logs and both appointment domain events remain intact. Other VITAL audit events and strict receiver-contract verification remain enabled. BGH Audit Logs is unchanged. No persisted outbox, audit or TRACE records were deleted or rewritten.
 
-No feature/development/staging merges or server changes may proceed while the required check is red. After the owner resolves the contract, refresh reviewed sources, rerun the full suite and isolated PostgreSQL/mTLS preparation regression, then resume the approved paired release and synthetic acceptance. The new No-Show migration is prepared locally but not applied.
+Focused Services regressions verify both paths and strict Audit vocabulary parity (55 passed). The existing Web PR's fast check failed on effect-driven calendar state; month synchronization now uses controlled state, with zero lint errors and a passing mocked calendar navigation/restoration regression. Eight mocked browser checks passed in total. Full-suite results are recorded in the paired PRs.
+
+This removes the source-level Audit-owner dependency. No-Show PostgreSQL integration, migrations, compatible deployment and synthetic staging acceptance remain separate outstanding requirements; no live repair is claimed here.
 
 ## Template for future handoffs
 
@@ -247,8 +249,18 @@ Copy this section, assign the next unused ID, and add it to the index:
 Cause, repair/release references, verification date and remaining limitations.
 ```
 
-### Implementation update — release held for Audit owner
+### Historical implementation update — superseded by dedicated audit retirement
 
 Prepared migration `202612020002_allow_no_show_command_preparation` and a PostgreSQL/mTLS regression exercising preparation before No-Show, including replay and denial paths. The workspace automated-test registry was updated. Preserved Web development commit `8d1dbdf` through a non-destructive feature merge.
 
-Verification: Web full suite 388/388 passed; Services full suite 576 passed, 1 Audit contract failure, 6 skipped; nine paired route checks, lint/type checks and both production builds passed. Local Docker engine remains unavailable, so the new PostgreSQL regression has not executed. No shared-server test suite was run. No migration, deployment, staging promotion or real appointment change was performed. Further release work awaits HO-004.
+Verification: Web full suite 388/388 passed; Services full suite 576 passed, 1 Audit contract failure, 6 skipped; nine paired route checks, lint/type checks and both production builds passed. Local Docker engine remains unavailable, so the new PostgreSQL regression has not executed. No shared-server test suite was run. No migration, deployment, staging promotion or real appointment change was performed. That earlier hold is superseded by the HO-004 decision above.
+
+### Draft review references — 2026-12-02
+
+- Web draft PR: https://github.com/CJ-Zurc/vital-web/pull/161 (feature head `af0f221`).
+- Services draft PR: https://github.com/CJ-Zurc/vital-services/pull/73 (feature head `fbc215b`).
+- No-Show migration and mTLS/PostgreSQL regression are committed and published for review. Audit remains unchanged by user instruction. No merges, staging promotions, migrations or deployments were performed.
+
+### PR repair verification — 2026-12-03
+
+Services: 579 passed, six integration checks skipped; build/lint passed. Web: 388 passed, lint zero errors (67 warnings), webpack production build passed. Nine paired route-contract tests and eight mocked browser journeys passed. Default Turbopack failed locally starting a Windows child process. PostgreSQL isolated execution and deployed acceptance remain pending. No migrations or server writes occurred.

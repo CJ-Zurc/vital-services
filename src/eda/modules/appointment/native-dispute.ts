@@ -70,8 +70,6 @@ export async function submitNativeDispute(pool: Pool, actor: Actor, id: string, 
     }, actor.correlationId);
     await appendSqlOutbox(tx, {producer:'appointment',eventType:'vital.appointment.appeal_started',aggregateId:id,aggregateVersion:row.version,
       correlationId:actor.correlationId,causationId:meta.operationId,data:appointmentFactData(row,actor.authId,meta.operationId)});
-    await appendSqlOutbox(tx, {producer:'appointment',eventType:'vital.audit.requested',aggregateId:id,aggregateVersion:row.version,
-      correlationId:actor.correlationId,causationId:meta.operationId,data:{auditType:'vital.appointment.appeal_started',actorAuthId:actor.authId,resourceId:id,resourceType:'appointment'}});
     return {reportId, disputeStage:1, reviewHold:true, status:'in_review', deliveryStatus:'pending', operationStatus:'completed'};
   });
 }
