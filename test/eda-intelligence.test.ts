@@ -49,7 +49,7 @@ test('AI drafts hide legacy analysis, abstain and permit explicit reanalysis at 
   const job=await module.execute(actor,'intakes/analyze',{...input,expectedVersion:0}) as {status:string;draftVersion:number};
   assert.equal(job.status,'pending');assert.equal(job.draftVersion,0);
   assert.ok(calls.some(sql=>sql.startsWith('UPDATE ai_intake_drafts SET analysis=NULL')));
-  assert.ok(calls.some(sql=>sql.includes("status IN ('completed','failed','stale')")));
+  assert.ok(calls.some(sql=>sql.startsWith('INSERT INTO ai_analysis_runs')));
 });
 test('AI disabled and spoofed roles cannot read drafts',async()=>{
   const actor:Actor={authId:randomUUID(),role:'patient',serviceId:'vital-web',scopes:['ai.intakes/read'],resource:'',correlationId:randomUUID(),isSuperAdmin:false};actor.resource=actor.authId;

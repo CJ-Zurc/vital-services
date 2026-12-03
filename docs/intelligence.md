@@ -61,3 +61,8 @@ At accepted cutover, stop the old `analytics-vital-worker`, drain or discard old
 ## Verification limits
 
 Run Services tests/build/schema validation; Web tests/typecheck/BFF checks; and Python tests in `runtimes/nlp`. Local Python tests skip actual DBSCAN if the locked dependencies are absent. Build and smoke-test the NLP image to validate real MedCAT/MiniLM compatibility and offline inference. See [the verification record](intelligence-verification.md) for completed local checks and remaining release gates. Source checks do not certify a deployed or clinically safe workflow.
+
+
+## Immutable recognition and correction report
+
+The new two-tab report is specified in [Symptom Recognition and Patient Corrections](symptom-recognition-corrections.md). Its immutable booking baseline and final-review comparisons supersede latest-feature counting for the new symptom endpoints only. The old v2 response and Complaint Patterns retain their existing contracts.

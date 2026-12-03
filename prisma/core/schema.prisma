@@ -1137,6 +1137,10 @@ model ChiefComplaintHistory {
 
 // New AI state lives in Core; Python has no database identity.
 model AiIntakeDraft {
+ analysisRunId String? @db.Uuid
+ confirmedRunId String? @db.Uuid
+ confirmedOutcome String?
+ analysisRuns AiAnalysisRun[]
  id String @id @db.Uuid
  patientAuthId String
  sessionBinding String
@@ -1154,6 +1158,7 @@ model AiIntakeDraft {
  @@map("ai_intake_drafts")
 }
 model AiJob {
+ analysisRunId String? @db.Uuid
  availableAt DateTime @default(now()) @db.Timestamptz(6)
  id String @id @db.Uuid
  kind String
@@ -1171,6 +1176,7 @@ model AiJob {
  @@map("ai_jobs")
 }
 model AiSubmission {
+ symptomEvidence AiSymptomEvidence?
  id String @id @db.Uuid
  appointmentId String @unique
  appointment Appointment @relation(fields:[appointmentId],references:[id],onDelete:NoAction,onUpdate:NoAction)
@@ -1429,4 +1435,38 @@ model PatientDirectoryEntry {
  @@id([generation,patientId])
  @@index([patientId],map:"patient_directory_member")
  @@map("patient_directory_entries")
+}
+
+model AiAnalysisRun {
+ id String @id @db.Uuid
+ draftId String @db.Uuid
+ draft AiIntakeDraft @relation(fields:[draftId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ intakeVersion Int
+ outcome String @default("pending")
+ protectedAnalysis Json?
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ @@index([draftId,intakeVersion],map:"ai_analysis_runs_draft")
+ @@map("ai_analysis_runs")
+}
+model AiSymptomEvidence {
+ submissionId String @id @db.Uuid
+ submission AiSubmission @relation(fields:[submissionId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ protectedEvidence Json
+ outcome String
+ comparable Boolean
+ corrected Boolean
+ recognizedCount Int
+ modelVersions Json
+ facts AiSymptomFact[]
+ @@map("ai_symptom_evidence")
+}
+model AiSymptomFact {
+ submissionId String @db.Uuid
+ evidence AiSymptomEvidence @relation(fields:[submissionId],references:[submissionId],onDelete:Cascade,onUpdate:NoAction)
+ conceptId String
+ name String
+ action String
+ @@id([submissionId,conceptId,action])
+ @@index([action,conceptId],map:"ai_symptom_facts_action")
+ @@map("ai_symptom_facts")
 }

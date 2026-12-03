@@ -10,7 +10,7 @@ export const intakePayloadSchema = z.object({ chiefComplaint:complaintSchema, op
   primarySymptom:z.object({ id:z.string().max(96).nullable(), name:z.string().trim().min(1).max(200) }).strict(),
 }).strict();
 export type IntakePayload = z.infer<typeof intakePayloadSchema>;
-export const confirmationSchema = z.object({ expectedVersion:z.number().int().nonnegative(),
+export const confirmationSchema = z.object({ analysisRunId:z.uuid().nullable(),manualContinuation:z.boolean(),expectedVersion:z.number().int().nonnegative(),
   concepts:z.array(conceptSchema).max(50) }).strict();
 export const analysisSchema = z.object({ concepts:z.array(conceptSchema).max(50),
   versions:z.record(z.string(),z.string()), candidates:z.array(z.object({discipline:z.string().max(160),score:z.number(),

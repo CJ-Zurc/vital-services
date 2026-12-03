@@ -1,3 +1,4 @@
+import {symptomReport,symptomCsv} from './symptom-report.js';
 import {reportingBucket} from "./reporting-buckets.js";
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { intakeBrief } from './summary.js';
 export const hash=(x:unknown)=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const fail=(status:number,code:string):never=>{throw new DomainError(status,code,'The intake operation could not be completed.');};
 const draftInput=z.object({chiefComplaint:z.string().max(2000).nullable().optional(),primarySymptom:z.object({id:z.string().max(96).nullable(),name:z.string().max(200)}).strict(),opqrst:z.record(z.string(),z.unknown())}).strict();
-type Draft={id:string;version:number;payload:unknown;analysis:unknown;confirmation:unknown;expiresAt:Date;confirmedAt:Date|null;ageYears:number|null;sandbox:boolean};
+type Draft={analysisRunId?:string|null;confirmedRunId?:string|null;confirmedOutcome?:string|null;id:string;version:number;payload:unknown;analysis:unknown;confirmation:unknown;expiresAt:Date;confirmedAt:Date|null;ageYears:number|null;sandbox:boolean};
 export type IntelligenceModule=ReturnType<typeof createIntelligence>;
 export function createIntelligence(pool:Pool,environment:NodeJS.ProcessEnv=process.env){
   const crypto=intakeCrypto(environment);
@@ -28,8 +29,8 @@ export function createIntelligence(pool:Pool,environment:NodeJS.ProcessEnv=proce
     if(!row)throw new DomainError(404,'AI_DRAFT_NOT_FOUND','Draft not found.');return row;
   }
   function view(row:Draft){const analysis=row.analysis?crypto.decrypt(row.analysis,row.id):null;return{id:row.id,version:row.version,payload:crypto.decrypt(row.payload,row.id),
-    analysis:hasCurrentNormalization(analysis)?analysis:null,reanalysisRequired:Boolean(analysis&&!hasCurrentNormalization(analysis)),confirmation:row.confirmation?crypto.decrypt(row.confirmation,row.id):null,
-    confirmedAt:row.confirmedAt,expiresAt:row.expiresAt,...(row.sandbox?{syntheticAge:row.ageYears}:{})};}
+    analysis:row.analysisRunId&&hasCurrentNormalization(analysis)?analysis:null,analysisRunId:row.analysisRunId??null,reanalysisRequired:Boolean(analysis&&(!row.analysisRunId||!hasCurrentNormalization(analysis))),confirmation:row.confirmation?crypto.decrypt(row.confirmation,row.id):null,
+    confirmationHash:row.confirmation&&row.confirmedOutcome?hash({concepts:crypto.decrypt(row.confirmation,row.id),runId:row.confirmedRunId??null,outcome:row.confirmedOutcome}):null,confirmedAt:row.confirmedAt,expiresAt:row.expiresAt,...(row.sandbox?{syntheticAge:row.ageYears}:{})};}
   async function transaction<T>(fn:(db:PoolClient)=>Promise<T>){const db=await pool.connect();try{await db.query('BEGIN');const result=await fn(db);await db.query('COMMIT');return result;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}}
   return{
     async execute(actor:Actor,action:string,raw:unknown){
@@ -39,6 +40,7 @@ export function createIntelligence(pool:Pool,environment:NodeJS.ProcessEnv=proce
         requireScope(actor,'ai.admin',actor.authId);
         if(!intelligenceEnabled(environment)||actor.role!=='admin'||!(await pool.query('SELECT 1 FROM vital_admins WHERE "authId"=$1',[actor.authId])).rowCount)fail(403,'AI_ADMIN_DENIED');
         if(environment.VITAL_AI_ANALYTICS_ENABLED!=='true')fail(503,'AI_ANALYTICS_DISABLED');
+        if(action==='admin/symptoms'||action==='admin/symptoms/export'){const report=await symptomReport(pool,input);return action.endsWith('/export')?{csv:symptomCsv(report),filename:'symptom-recognition-corrections-'+report.range.from+'-'+report.range.to+'.csv'}:report;}
         if(action==='admin/dashboard')return dashboard(pool,input);
         if(action==='admin/patterns')return patterns(pool);
         if(action==='admin/refresh'){await pool.query("UPDATE ai_jobs SET status='pending',attempts=0,\"availableAt\"=NOW() WHERE kind='submission' AND status='failed' AND \"resourceId\" IN (SELECT id::text FROM ai_submissions WHERE \"expiresAt\">NOW())");await pool.query("INSERT INTO ai_jobs(id,kind,\"resourceId\",\"sourceVersion\") VALUES($1,'clusters','refresh',$2) ON CONFLICT DO NOTHING",[randomUUID(),Math.floor(Date.now()/60000)]);return{status:'queued'};}
@@ -81,37 +83,37 @@ export function createIntelligence(pool:Pool,environment:NodeJS.ProcessEnv=proce
           const row=(await db.query<Draft>('SELECT * FROM ai_intake_drafts WHERE "patientAuthId"=$1 AND "sessionBinding"=$2 FOR UPDATE',[actor.authId,s.binding])).rows[0];
           if(row&&row.version!==v.expectedVersion||!row&&v.expectedVersion!==null)fail(409,'AI_DRAFT_VERSION_CHANGED');
           const id=row?.id??randomUUID(),version=row?row.version+1:0;
-          await db.query('INSERT INTO ai_intake_drafts(id,"patientAuthId","sessionBinding",payload,"expiresAt",version,"ageYears",sandbox) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT("patientAuthId","sessionBinding") DO UPDATE SET payload=EXCLUDED.payload,version=EXCLUDED.version,"expiresAt"=EXCLUDED."expiresAt","ageYears"=EXCLUDED."ageYears",analysis=NULL,confirmation=NULL,"confirmedAt"=NULL,"updatedAt"=NOW()',
+          await db.query('INSERT INTO ai_intake_drafts(id,"patientAuthId","sessionBinding",payload,"expiresAt",version,"ageYears",sandbox) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT("patientAuthId","sessionBinding") DO UPDATE SET payload=EXCLUDED.payload,version=EXCLUDED.version,"expiresAt"=EXCLUDED."expiresAt","ageYears"=EXCLUDED."ageYears",analysis=NULL,"analysisRunId"=NULL,"confirmedRunId"=NULL,"confirmedOutcome"=NULL,confirmation=NULL,"confirmedAt"=NULL,"updatedAt"=NOW()',
             [id,actor.authId,s.binding,JSON.stringify(crypto.encrypt(v.payload,id)),s.expiresAt,version,v.ageYears,sandbox]);
           return view(await draft(db,actor,s.binding));
         });
       }
       if(action==='intakes/analyze')return transaction(async db=>{
         const row=await draft(db,actor,s.binding,true);if(row.version!==input.expectedVersion)fail(409,'AI_DRAFT_VERSION_CHANGED');intakePayloadSchema.parse(crypto.decrypt(row.payload,row.id));
-        if(row.analysis&&!hasCurrentNormalization(crypto.decrypt(row.analysis,row.id)))await db.query('UPDATE ai_intake_drafts SET analysis=NULL WHERE id=$1',[row.id]);
-        const id=randomUUID();const job=(await db.query(`INSERT INTO ai_jobs(id,kind,"resourceId","sourceVersion") VALUES($1,'interactive',$2,$3)
-          ON CONFLICT(kind,"resourceId","sourceVersion") DO UPDATE SET
-          attempts=CASE WHEN ai_jobs.status IN ('completed','failed','stale') THEN 0 ELSE ai_jobs.attempts END,
-          "availableAt"=CASE WHEN ai_jobs.status IN ('completed','failed','stale') THEN NOW() ELSE ai_jobs."availableAt" END,
-          "createdAt"=CASE WHEN ai_jobs.status IN ('completed','failed','stale') THEN NOW() ELSE ai_jobs."createdAt" END,
-          "completedAt"=CASE WHEN ai_jobs.status IN ('completed','failed','stale') THEN NULL ELSE ai_jobs."completedAt" END,
-          "errorCode"=CASE WHEN ai_jobs.status IN ('completed','failed','stale') THEN NULL ELSE ai_jobs."errorCode" END,
-          "leaseOwner"=CASE WHEN ai_jobs.status IN ('completed','failed','stale') THEN NULL ELSE ai_jobs."leaseOwner" END,
-          "leaseUntil"=CASE WHEN ai_jobs.status IN ('completed','failed','stale') THEN NULL ELSE ai_jobs."leaseUntil" END,
-          status=CASE WHEN ai_jobs.status IN ('completed','failed','stale') THEN 'pending' ELSE ai_jobs.status END
-          RETURNING id,status`,[id,row.id,row.version])).rows[0];return{jobId:job.id,status:job.status,draftVersion:row.version};
+        const existing=(await db.query('SELECT id,status FROM ai_jobs WHERE kind=\'interactive\' AND "resourceId"=$1 AND "sourceVersion"=$2',[row.id,row.version])).rows[0];
+        if(existing&&['pending','running'].includes(existing.status)&&row.analysisRunId)return{jobId:existing.id,status:existing.status,draftVersion:row.version,analysisRunId:row.analysisRunId};
+        const runId=randomUUID();
+        await db.query('INSERT INTO ai_analysis_runs(id,"draftId","intakeVersion") VALUES($1,$2,$3)',[runId,row.id,row.version]);
+        const job=(await db.query(`INSERT INTO ai_jobs(id,kind,"resourceId","sourceVersion","analysisRunId") VALUES($1,'interactive',$2,$3,$4)
+          ON CONFLICT(kind,"resourceId","sourceVersion") DO UPDATE SET attempts=0,"availableAt"=NOW(),"createdAt"=NOW(),"completedAt"=NULL,"errorCode"=NULL,"leaseOwner"=NULL,"leaseUntil"=NULL,status='pending',"analysisRunId"=EXCLUDED."analysisRunId" RETURNING id,status`,[randomUUID(),row.id,row.version,runId])).rows[0];
+        await db.query('UPDATE ai_intake_drafts SET analysis=NULL,"analysisRunId"=$2,confirmation=NULL,"confirmedAt"=NULL,"confirmedRunId"=NULL,"confirmedOutcome"=NULL WHERE id=$1',[row.id,runId]);
+        return{jobId:job.id,status:job.status,draftVersion:row.version,analysisRunId:runId};
       });
       if(action==='intakes/status'){
         const row=await draft(pool,actor,s.binding);const job=(await pool.query('SELECT id,status,"errorCode","createdAt" FROM ai_jobs WHERE kind=\'interactive\' AND "resourceId"=$1 AND "sourceVersion"=$2',[row.id,row.version])).rows[0];
         return{...view(row),job:job??null,manualContinuation:job&&Date.now()-new Date(job.createdAt).getTime()>60000};
       }
       if(action==='intakes/confirm')return transaction(async db=>{
-        const v=confirmationSchema.parse({expectedVersion:input.expectedVersion,concepts:input.concepts}),row=await draft(db,actor,s.binding,true);
+        const v=confirmationSchema.parse({expectedVersion:input.expectedVersion,concepts:input.concepts,analysisRunId:input.analysisRunId,manualContinuation:input.manualContinuation}),row=await draft(db,actor,s.binding,true);
         if(row.version!==v.expectedVersion)fail(409,'AI_DRAFT_VERSION_CHANGED');const payload=intakePayloadSchema.parse(crypto.decrypt(row.payload,row.id));
+        if(v.analysisRunId!==(row.analysisRunId??null))fail(409,'AI_ANALYSIS_RUN_CHANGED');
+        const run=v.analysisRunId?(await db.query('SELECT outcome FROM ai_analysis_runs WHERE id=$1 AND "draftId"=$2 AND "intakeVersion"=$3',[v.analysisRunId,row.id,row.version])).rows[0]:null;
+        if(!v.manualContinuation&&run?.outcome!=='succeeded'||v.manualContinuation&&run?.outcome==='succeeded')fail(409,'AI_ANALYSIS_RUN_CHANGED');
+        const outcome=v.manualContinuation?(run?.outcome??'skipped'):'succeeded';
         // Corrections select catalog concepts; arbitrary IDs cannot become normalized symptoms.
         const catalog=z.array(z.object({id:z.string(),name:z.string()})).parse(JSON.parse(readFileSync(environment.VITAL_AI_CATALOG_FILE??'/app/assets/ai/symptoms.json','utf8')));
         for(const c of v.concepts)if(!catalog.some(x=>x.id===c.id&&x.name===c.name))fail(400,'AI_CONCEPT_INVALID');
-        await db.query('UPDATE ai_intake_drafts SET confirmation=$2,"confirmedAt"=NOW(),"expiresAt"=$3 WHERE id=$1',[row.id,JSON.stringify(crypto.encrypt(v.concepts,row.id)),s.expiresAt]);
+        await db.query('UPDATE ai_intake_drafts SET confirmation=$2,"confirmedAt"=NOW(),"expiresAt"=$3,"confirmedRunId"=$4,"confirmedOutcome"=$5 WHERE id=$1',[row.id,JSON.stringify(crypto.encrypt(v.concepts,row.id)),s.expiresAt,v.analysisRunId,outcome]);
         return{...view(await draft(db,actor,s.binding)),brief:intakeBrief(payload,v.concepts)};
       });
       fail(404,'AI_ACTION_UNKNOWN');

@@ -73,8 +73,8 @@ export async function bghPrescription(args:PrescriptionPdf&SigningFields,fonts?:
  doc.font('regular').fontSize(9).text('Scan to retrieve in VITAL. Authorized login required.\nVITAL reference only; no pharmacy verification or dispensing status.',148,y+12,{width:350});finish(doc,args.accessCode,true);return await result;
  }catch(error){doc.destroy();void result.catch(()=>{});throw error;}
 }
-export async function bghCertificate(args:CertificatePdf&SigningFields,fonts?:RecordsFontConfig){const{doc,result}=begin('MEDICAL CERTIFICATE',args.issuedAt,fonts);
- try{meta(doc,{...args,lines:[]});doc.font('regular').fontSize(11).text('This certifies that the patient named above was seen for a consultation.');doc.moveDown(.6);field(doc,'Purpose',args.purpose);field(doc,'Findings / diagnosis',args.diagnosis);if(args.consultationDate)field(doc,'Consultation date',philippineDate(args.consultationDate));
+export async function bghCertificate(args:CertificatePdf&SigningFields,fonts?:RecordsFontConfig){if(args.templateVersion==='bgh-capstone-v2'&&(!args.consultationDate||!Number.isFinite(args.consultationDate.getTime())))throw new ArtifactError('CERTIFICATE_CONSULTATION_DATE_REQUIRED');const{doc,result}=begin('MEDICAL CERTIFICATE',args.issuedAt,fonts);
+ try{meta(doc,{...args,lines:[]});doc.font('regular').fontSize(11).text('This certifies that the patient named above was seen for a consultation.');doc.moveDown(.6);field(doc,'Purpose',args.purpose);field(doc,'Findings / diagnosis',args.diagnosis);if(args.consultationDate)field(doc,args.templateVersion==='bgh-capstone-v2'?'Consultation Date':'Consultation date',philippineDate(args.consultationDate));
  if(args.restStartDate||args.restEndDate)field(doc,'Recommended rest',`${args.restStartDate?philippineDate(args.restStartDate):'Not recorded'} to ${args.restEndDate?philippineDate(args.restEndDate):'Not recorded'}`);
  if(args.recommendation)field(doc,'Recommendation',args.recommendation);if(args.remarks)field(doc,'Remarks',args.remarks);sign(doc,{...args,lines:[]});finish(doc,args.accessCode,true);return await result;
  }catch(error){doc.destroy();void result.catch(()=>{});throw error;}
