@@ -162,3 +162,13 @@ ownership checks passed. Three mocked production browser journeys passed at phon
 and desktop widths, including correction submission and closed-episode controls.
 These checks are not deployed EHR/database acceptance. Local Docker was unavailable;
 no migrations, patient data changes, commits, pushes or deployments were performed.
+
+
+## Appointment-linked certificate dates
+
+New medical certificates freeze the linked appointment's calendar date in Philippine time,
+regardless of the signing date or a browser-supplied date. The v2 branded certificate
+requires a valid consultation date and displays it as **Consultation Date**. Independent
+certificates retain explicit consultation-date support. Previously issued snapshots and
+PDFs are not rewritten; a historical certificate that omitted the date requires the
+existing authorized correction/reissue workflow. No migration or Web contract change.

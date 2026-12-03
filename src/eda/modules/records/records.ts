@@ -1,3 +1,4 @@
+import {certificateConsultationDate} from './certificate-date.js';
 import { savedVisitComplaint } from './visit-complaint.js';
 import { episodeEvidence } from './episode-evidence.js';
 import { hasLiveAppointmentAccess,requireLiveAppointmentAccess } from '../appointment/appointment-access.js';
@@ -208,8 +209,8 @@ export function createRecordsModule(pool:Pool,config:RecordsConfig,clock=Date.no
         const doctor=(await tx.query<{prcLicense:string|null}>(`SELECT "prc_license" AS "prcLicense" FROM vital_doctors WHERE "userId"=$1 AND "authId"=$2 FOR UPDATE`,[w.doctorId,actor.authId])).rows[0];
         if(!doctor?.prcLicense?.trim())recordsDenied(409,'SIGNING_PROFILE_REQUIRED');
         if(!doctor||parties.doctorLicense!==(doctor.prcLicense??''))recordsDenied(409,'RECORDS_DOCTOR_PROFILE_CHANGED');
-        const clinicalData=w.kind==='medical-certificate'&&!(data as {consultationDate?:string|null}).consultationDate?
-          {...data,consultationDate:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(appointment?.scheduledAt??new Date(clock()))}:data;
+        const clinicalData=w.kind==='medical-certificate'?
+          {...data,consultationDate:certificateConsultationDate((data as {consultationDate?:string|null}).consultationDate,appointment?.scheduledAt??null,issuedAt)}:data;
         let demographics:Record<string,unknown>={};
         if(appointment){const saved=(await tx.query('SELECT s.id,s."protectedPayload" FROM records_snapshots s JOIN records_episode_grants g ON g."snapshotId"=s.id WHERE g."appointmentId"=$1 AND s."patientId"=$2',[appointment.id,w.patientId])).rows[0];
           if(saved){const snapshot=unprotectPayload<{ehr?:{patient?:Record<string,unknown>}}>(config.keyring,payloadBinding(w.patientId,saved.id,'snapshot.v1'),saved.protectedPayload);const patient=snapshot.ehr?.patient;
@@ -219,7 +220,7 @@ export function createRecordsModule(pool:Pool,config:RecordsConfig,clock=Date.no
             }
           }
         }
-        const unsigned={...demographics,retrievalUrl:new URL('/documents/prescription/'+id,config.appOrigin).href,...clinicalData,...parties,...signing,payloadSchemaVersion:2,templateVersion:'bgh-capstone-v1',signedBy:actor.authId,signedAt:issuedAt.toISOString(),issuedAt:issuedAt.toISOString(),accessCode};const canonical={...unsigned,contentHash:clinicalHash(unsigned)};const payload=protectPayload(config.keyring,payloadBinding(w.patientId,id,"document.v1"),canonical);
+        const unsigned={...demographics,retrievalUrl:new URL('/documents/prescription/'+id,config.appOrigin).href,...clinicalData,...parties,...signing,payloadSchemaVersion:2,templateVersion:w.kind==='medical-certificate'?'bgh-capstone-v2':'bgh-capstone-v1',signedBy:actor.authId,signedAt:issuedAt.toISOString(),issuedAt:issuedAt.toISOString(),accessCode};const canonical={...unsigned,contentHash:clinicalHash(unsigned)};const payload=protectPayload(config.keyring,payloadBinding(w.patientId,id,"document.v1"),canonical);
         const filePayload=protectPayload(config.keyring,payloadBinding(w.patientId,assetId,"file.v1"),{documentId:id});
         await tx.query(`INSERT INTO records_file_assets (id,"patientId","appointmentId",kind,version,state,"protectedPayload","objectKey","mimeType","byteLength","createdAt")
           VALUES($1,$2,$3,$4,0,'processing',$5::jsonb,$6,'application/pdf',0,$7)`,[assetId,w.patientId,appointmentId,w.kind,JSON.stringify(filePayload),"quarantine/records/"+assetId+".pdf",issuedAt]);
