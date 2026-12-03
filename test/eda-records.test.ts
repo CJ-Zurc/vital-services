@@ -546,3 +546,17 @@ test('EDA Records content reads verify published hashes rather than original upl
   assert.equal(output.contentBase64,Buffer.from('%PDF-final').toString('base64'));
   assert.equal(f.finalReads[0]!.contentHash,'b'.repeat(64));
 });
+
+
+test('Records episode payment read binds current lineage association and review state without changing clinical grants',async()=>{
+ const f=fixture();await f.module.episodes(f.actor('episodes.read',f.patientId),f.patientId);
+ const queries=f.calls.filter(call=>call.sql.includes('LEFT JOIN appointment_payment_projections'));
+ assert.ok(queries.length>0);
+ for(const {sql} of queries){
+  assert.match(sql,/pp\."appointmentId"=a.id/);assert.match(sql,/pp\."billingLineageId"=a\."billingLineageId"/);
+  assert.match(sql,/pp\."associationVersion"=a\."associationVersion"/);assert.match(sql,/pp\."reviewRequired"=false THEN pp.status ELSE NULL/);
+  assert.match(sql,/a\."doctorConfirmedAt" IS NOT NULL/);assert.match(sql,/a\."consultationType"='virtual'/);
+ }
+ f.state().appointment.doctorConfirmedAt=new Date(f.now);f.state().appointment.paperworkLockedAt=new Date(f.now);
+ assert.throws(()=>assertPaperwork(f.state().appointment,f.now),isCode('RECORDS_PAPERWORK_CLOSED'));
+});

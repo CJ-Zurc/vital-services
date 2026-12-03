@@ -73,3 +73,5 @@ See [booking, names, pagination and F2F investigation](booking-identity-performa
 See [v6 PDF-only fixes](v6-portal-records.md) for retired features, duplicate-request state, immutable document corrections and the Records media configuration handoff.
 
 See [QA records, messaging, and responsive dashboard](qa-records-messaging-dashboard.md) for the current fixes and unresolved acceptance checks.
+
+See [patient status and completion confirmation](patient-status-completion-modal.md) for episode payment projection and the VITAL completion modal.

@@ -25,9 +25,12 @@ export function createRecordsCollections(pool:Pool,owners:Owners,clock=Date.now)
     async episodes(actor:Actor,id:string,input:unknown={}){
       doctor(actor);z.uuid().parse(id);const owner=await owners.authorize(actor,'episodes.read',id),patient=await owners.patient(pool,id);
       const result=await page<{id:string;appointmentId:string;version:number;associationVersion:number;status:string;snapshotId:string|null;ehrCaseId:string|null;
-        recordsBlockCode:string|null;scheduledAt:Date;ehrPatientId:string|null}>(actor,'records:episodes:'+id,{},input,
-        `SELECT a.id,a.id AS "appointmentId",a.version,a."associationVersion",a.status,a."scheduledAt",$3::text AS "ehrPatientId",
+        recordsBlockCode:string|null;scheduledAt:Date;ehrPatientId:string|null;consultationType:string;paymentStatus:string|null;paperworkClosed:boolean}>(actor,'records:episodes:'+id,{},input,
+        `SELECT a.id,a.id AS "appointmentId",a.version,a."associationVersion",a.status,a."scheduledAt",$3::text AS "ehrPatientId",a."consultationType",
+        CASE WHEN a."consultationType"='virtual' AND pp."reviewRequired"=false THEN pp.status ELSE NULL END AS "paymentStatus",
+        (a."doctorConfirmedAt" IS NOT NULL OR a."paperworkLockedAt" IS NOT NULL OR a.status='completed') AS "paperworkClosed",
         COALESCE(g."frozenSnapshotId",g."snapshotId") AS "snapshotId",a."ehrCaseId",a."recordsBlockCode" FROM appointments a JOIN records_episode_grants g ON g."appointmentId"=a.id
+        LEFT JOIN appointment_payment_projections pp ON pp."appointmentId"=a.id AND pp."billingLineageId"=a."billingLineageId" AND pp."associationVersion"=a."associationVersion"
         WHERE a."patientId"=$1 AND a."doctorId"=$2 AND (g."snapshotId" IS NOT NULL OR EXISTS(SELECT 1 FROM appointment_access ax WHERE ax."appointmentId"=a.id AND ax."grantedAt" IS NOT NULL AND ax."revokedAt" IS NULL AND ax."grantUntil">NOW() AND a.status='confirmed' AND a."paperworkLockedAt" IS NULL AND a."doctorConfirmedAt" IS NULL)) AND COALESCE((SELECT c.accepted FROM consent_records c WHERE c."patientId"=a."patientId"
           AND c."consentType"='medical_record' AND (c."appointmentId" IS NULL OR c."appointmentId"=a.id) ORDER BY c."consentedAt" DESC,c.id DESC LIMIT 1),false)`,
         [patient.userId,owner.userId,patient.ehrPatientId],[{key:'scheduledAt',direction:'DESC',cast:'timestamp'},{key:'id',direction:'ASC',cast:'text'}]);
