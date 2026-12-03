@@ -13,6 +13,9 @@ const methods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIO
 const hash = text => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
 // A review snapshot, not a parity certificate. Changes require a fresh source review.
 const reviewedHashes = Object.freeze({
+  'tests/patient-record-status.test.ts': 'a1f2857497d9267c45b9bad15cc3cb155dd210c02f1b3e675a05106bb1aa29f9',
+  'components/ui/PatientRecordStatus.tsx': '0a943a759e818f903162bc3ed6e10956bc19df974b274df7c1f766da59b0b0e8',
+  'lib/patient-record-status.ts': 'ce610ef698140018be72001ca4efca0091652c71fbd399480391a395e74d8733',
   'lib/payment-checkout.ts': '16ba2447c3f46a63f38440e4651408bd5d97c64e64bdfaa87f043853f42ce9b2',
   'tests/xendit-webhook.test.ts': '79f2c5703273895a8d2caedafadc687b47813b1d11dd54908d64c62c1917e9da',
   'lib/xendit-webhook.ts': 'a5c5aa5d84254956923cb103660a19655347c70bcdff2b559e8d133210700444',
@@ -290,10 +293,10 @@ const reviewedHashes = Object.freeze({
   'lib/eda/profile-registration.ts': '07ca27c21521d8a57ea3937d1081688e5719d82be92ab678d2d5b0afccde69f3',
   'lib/eda/profile.ts': '675dcb211b0e8c66e1198719ee86d57d467ec3d8eb5168dcc3bfb40b8e59a398',
   'lib/eda/public-registration.ts': '7edf5c637ab3916e182693b9fd7b02e4173c61b775a36fb62bd5524e3d64ce6b',
-  'lib/eda/records-bff.ts': '430486cff6906b98efc2254517d0dff276ff05f23be58bc3b885f5c0c9f8d484',
+  'lib/eda/records-bff.ts': '9ed83822e7205cb9750757f73b64835b6addd4c2e8fa6fec23c8e3dce2f88fb3',
   'lib/eda/records-composition.ts': 'd6d1fbd8c967eabea562ed1288a3023478043c426be99bfacdddec9259005aee',
   'lib/eda/records-dto.ts': 'a3bb99ac73bd619682d4bb127bef7af8cea1f1c5fb3480761cfad9c36394d060',
-  'lib/eda/records-pages.ts': 'f2388350181fda90fad0d33a3ad9876dc69d4ff082cb6845c7bc8295ecbe3f18',
+  'lib/eda/records-pages.ts': '97ad756447f5c71df7997cf1686629590f84c786ebe2e333fe1ced0d792c4cf5',
   'lib/eda/records-paths.ts': '1d04d2410401ebf0a6479bee57cd4fc9c7772293b58a4a976b97d3536bbfe0e6',
   'lib/eda/records-upload.ts': '9d5b67bb5407ffe2a96fd36a27b724147ea57176586ee94796adc1a7af34cbac',
   'lib/eda/records.ts': '26da670d769ba6d5c77d52958d04bfe71e5123aac7c476a72b473e89db8d3204',
@@ -360,7 +363,7 @@ const reviewedHashes = Object.freeze({
   'tests/eda-profile.test.ts': '198604292cd5741d9d821bdd3a2fc938f82bf665e74c9d7f3e6a365f879e4b94',
   'tests/eda-public-registration.test.ts': '9337759ae24ce0551a5e0d94987a23923732577924368377e9ab9a9c870783f2',
   'tests/eda-records-pagination.test.ts': '18a990da29ef3ef05cb9c1cc7ae2f846bcd5bc20a827a3c51d8262411d4cd2db',
-  'tests/eda-records.test.ts': '204162a239fd246d6b4939e32cb8e3c4e53443f65191e46982d9fd73f2ea85b3',
+  'tests/eda-records.test.ts': '961efd0762f87f2ab5b8067b0edea9575a01185d4076d2050e7dfcb98ef52a34',
   'tests/eda-remaining-owners.test.ts': 'a65b4d4bf548a8cc80f51e411024ebeb7d0790c2ed9ba1f3d093e4a862e6ad6d',
   'tests/eda-sse.test.ts': '1fb489e045e2b0a4b57bd48071ee92b22a32a421107dd7042036aeedae69c2d2',
   'tests/eda-transport.test.ts': '391e65999f960fc66e3d6664430616c504954a48cc3dcfc8728ef6a1aa5ce9c5',
