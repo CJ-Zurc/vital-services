@@ -179,3 +179,10 @@ Web staging. Exact checked-out SHAs and reviewed route fingerprints remain enfor
 The real mTLS calendar scenario targets active slot preview and verifies missing
 certificates, wrong audience/resource, injected authority fields, valid preview,
 and the separate 410 response from retired date blocking.
+
+
+## TRACE workflow alignment — 3 December 2026
+
+See [the workflow handoff](integrations/trace/patient-feedback/VITAL_TRACE_Dispute_Workflow_Handoff.md) for the owned reporting-time read, early-submission error contract and source versus paired acceptance evidence.
+
+Local results: 581 passed / 7 skipped (588 total); production build passed. Focused suites verify reporting timing and workflow contracts with test fixtures. Browser interaction checks and paired live TRACE/Gateway acceptance remain pending; no VM containers were created or changed.

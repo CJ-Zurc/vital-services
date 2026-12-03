@@ -1,4 +1,5 @@
-import {submitNativeDispute} from '../src/eda/modules/appointment/native-dispute.js';
+import {submitNativeDispute,receiveNativeEvent,respondNativeDispute,confirmNativeTimeout,readNativeDispute,nativeEvent,type NativeEvent} from '../src/eda/modules/appointment/native-dispute.js';
+import {DoctorAbsenceTooEarlyError} from '../src/eda/contracts/actor.js';
 import { createBookingAcknowledgments } from '../src/eda/modules/appointment/booking-acknowledgment.js';
 import { createAppointmentSaga } from '../src/eda/modules/appointment/appointment-saga.js';
 import { existsSync } from 'node:fs';
@@ -549,4 +550,102 @@ test('appeal submission retains TRACE delivery and its domain fact without a ded
   assert.ok(f.state().events.some(event=>event.eventType==='vital.appointment.appeal_started'));
   assert.ok(f.state().events.every(event=>event.eventType!=='vital.audit.requested'));
  }finally{if(prior===undefined)delete process.env.VITAL_TRACE_DISPUTES_ENABLED;else process.env.VITAL_TRACE_DISPUTES_ENABLED=prior;}
+});
+
+
+function disputeFixture(){
+ const f=fixture();let now=f.now;
+ Object.assign(f.state().row,{status:'confirmed',scheduledAt:new Date(now-15*60000),completionDeadlineAt:new Date(now+48*3600000),reviewHold:false});
+ let report:any=null;const inbox=new Map<string,any>(),responses:any[]=[],timeouts:any[]=[],reviews:any[]=[],deliveries:any[]=[];
+ const base=f.tx.query.bind(f.tx);
+ const query=async(sql:string,args:unknown[]=[])=>{
+  if(sql.startsWith('SELECT * FROM appointment_disputes'))return{rows:report?[structuredClone(report)]:[],rowCount:report?1:0};
+  if(sql.startsWith('SELECT ad.*'))return{rows:report?[{...report,...(responses.find(r=>r.decisionId===report.decisionId)?{responseOperationId:responses.find(r=>r.decisionId===report.decisionId).id,responseStatus:responses.find(r=>r.decisionId===report.decisionId).status}:{})}]:[],rowCount:1};
+  if(sql.startsWith('SELECT * FROM trace_dispute_evidence'))return{rows:[],rowCount:0};
+  if(sql.startsWith('INSERT INTO appointment_disputes')){report={id:args[0],appointmentId:args[1],stage:1,subject:args[2],category:args[3],reporterAuthId:args[5],originalStatus:args[6],originalCompletionDeadlineAt:args[7],stateVersion:0,deliveryStatus:'pending',decisionId:null,traceCaseId:null,traceTicketId:null,rejectionReason:null,resolutionAvailableAt:null,acknowledgmentDeadlineAt:null,outcomeAppliedDecisionId:null};return{rows:[],rowCount:1};}
+  if(sql.startsWith('UPDATE trace_dispute_evidence'))return{rows:[],rowCount:0};
+  if(sql.startsWith('INSERT INTO trace_dispute_deliveries')){deliveries.push(args);return{rows:[],rowCount:1};}
+  if(sql.includes("SET status='in_review'")){Object.assign(f.state().row,{status:'in_review',reviewHold:true});return{rows:[],rowCount:1};}
+  if(sql.startsWith('SELECT * FROM trace_dispute_inbox'))return{rows:inbox.has(String(args[0]))?[inbox.get(String(args[0]))]:[],rowCount:0};
+  if(sql.startsWith('INSERT INTO trace_dispute_inbox')){inbox.set(String(args[0]),{hash:args[2],result:JSON.parse(String(args[3]))});return{rows:[],rowCount:1};}
+  if(sql.startsWith('INSERT INTO trace_dispute_reviews')){reviews.push(args);return{rows:[],rowCount:1};}
+  if(sql.startsWith('SELECT * FROM trace_dispute_responses'))return{rows:responses.filter(r=>r.decisionId===args[1]),rowCount:0};
+  if(sql.startsWith('SELECT id FROM trace_dispute_responses'))return{rows:responses.filter(r=>r.decisionId===args[1]),rowCount:0};
+  if(sql.startsWith('INSERT INTO trace_dispute_responses')){responses.push({id:args[0],reportId:args[1],decisionId:args[2],action:args[3],reason:args[4],acceptedAt:args[5],status:'pending'});return{rows:[],rowCount:1};}
+  if(sql.startsWith('UPDATE trace_dispute_responses')){responses.forEach(r=>{if(r.status==='pending')r.status='completed';});return{rows:[],rowCount:1};}
+  if(sql.startsWith('SELECT id FROM trace_dispute_timeouts')||sql.startsWith('SELECT id,"confirmedAt" FROM trace_dispute_timeouts'))return{rows:timeouts.filter(r=>r.decisionId===args[1]),rowCount:0};
+  if(sql.startsWith('INSERT INTO trace_dispute_timeouts')){if(!timeouts.some(r=>r.decisionId===args[2]))timeouts.push({id:args[0],decisionId:args[2],confirmedAt:new Date(now)});return{rows:[],rowCount:1};}
+  if(sql.includes("UPDATE appointments SET status='confirmed'")){Object.assign(f.state().row,{status:'confirmed',reviewHold:false});return{rows:[],rowCount:1};}
+  if(sql.includes('UPDATE appointments SET status=$2::"AppointmentStatus","reviewHold"=false')){Object.assign(f.state().row,{status:String(args[1]),reviewHold:false});return{rows:[],rowCount:1};}
+  if(sql.includes('UPDATE appointments SET "reviewHold"=false')){Object.assign(f.state().row,{reviewHold:false});return{rows:[],rowCount:1};}
+  if(sql.startsWith('UPDATE appointment_disputes SET "rescheduleGranted"')){report.rescheduleGranted=true;return{rows:[],rowCount:1};}
+  if(sql.startsWith('UPDATE appointment_disputes SET "outcomeAppliedDecisionId"')){report.outcomeAppliedDecisionId=args[1];return{rows:[],rowCount:1};}
+  if(sql.startsWith('UPDATE appointment_disputes SET "faultClassification"')){report.faultClassification=args[1];return{rows:[],rowCount:1};}
+  if(sql.startsWith('UPDATE appointment_disputes SET "traceCaseId"')){Object.assign(report,{traceCaseId:args[1],stateVersion:args[2],stage:args[3],rejectionReason:args[4],traceTicketId:args[5],traceTicketNumber:args[6],traceDisputeSeq:args[7],decisionId:args[8],proposedOutcomeTag:args[9],proposedExplanation:args[10],resolutionAvailableAt:args[11],acknowledgmentDeadlineAt:args[12],resolutionMethod:args[13],refundApproved:args[14],refundIssuedAt:args[15],refundReference:args[16],deliveryStatus:'delivered'});return{rows:[],rowCount:1};}
+  return base(sql,args);
+ };
+ const calls:string[]=[];const wrapped=async(sql:string,args:unknown[]=[])=>{calls.push(sql);return query(sql,args);};
+ const pool={query:wrapped,connect:async()=>({query:wrapped,release(){}})} as unknown as Pool;
+ const meta=()=>f.meta();
+ const submit=(category='other',operation=meta())=>submitNativeDispute(pool,f.actor('appeal','patient'),f.id,operation,{subject:'Synthetic report',description:'Synthetic concern for review',complaint_type:category,evidence_ids:[]},()=>now);
+ const serviceId=randomUUID();
+ const service=()=>({authId:serviceId,role:'service' as const,serviceId:'vital-web' as const,resource:report.id,scopes:['trace-disputes.receive'],correlationId:randomUUID(),isSuperAdmin:false});
+ const event=(patch:Partial<NativeEvent>={}):NativeEvent=>({contract_version:1,event_id:randomUUID(),report_id:report.id,case_id:report.traceCaseId??randomUUID(),appointment_id:f.id,state_version:report.stateVersion+1,correlation_id:randomUUID(),occurred_at:new Date(now).toISOString(),stage:3,intake_status:'in_process',decided_by_admin_id:randomUUID(),decided_at:new Date(now).toISOString(),rejection_reason:null,ticket_id:report.traceTicketId??randomUUID(),ticket_number:'TICKET-001',dispute_seq:1,decision_id:report.decisionId,supersedes_decision_id:null,outcome_tag:null,outcome_explanation:null,resolution_method:null,fault_classification:null,refund_approved:false,refund_reference:null,refund_issued_at:null,...patch});
+ return{...f,pool,meta,calls,submit,serviceId,event,report:()=>report,responses,timeouts,reviews,deliveries,clock:()=>now,advance:(ms:number)=>{now+=ms;},receive:(e:NativeEvent)=>receiveNativeEvent(pool,service(),e,()=>now,f.owners),timeout:()=>confirmNativeTimeout(pool,service(),{report_id:report.id,case_id:report.traceCaseId,appointment_id:f.id,decision_id:report.decisionId},()=>now),respond:(action:'acknowledge'|'reject',reason?:string)=>respondNativeDispute(pool,f.actor(action==='reject'?'reject-completion':'acknowledge-dispute','patient'),f.id,meta(),{decision_id:report.decisionId,...(reason?{reason}:{})},action,()=>now)};
+}
+function nativeFlags(t:{after:(fn:()=>void)=>void},serviceId?:string){
+ const old=process.env.VITAL_TRACE_DISPUTES_ENABLED,actor=process.env.VITAL_TRACE_SERVICE_ACTOR_ID;
+ process.env.VITAL_TRACE_DISPUTES_ENABLED='true';if(serviceId)process.env.VITAL_TRACE_SERVICE_ACTOR_ID=serviceId;
+ t.after(()=>{if(old===undefined)delete process.env.VITAL_TRACE_DISPUTES_ENABLED;else process.env.VITAL_TRACE_DISPUTES_ENABLED=old;if(actor===undefined)delete process.env.VITAL_TRACE_SERVICE_ACTOR_ID;else process.env.VITAL_TRACE_SERVICE_ACTOR_ID=actor;});
+}
+
+test('doctor absence is read-only until 15 minutes and submission recovers its report',async t=>{
+ const f=disputeFixture();nativeFlags(t,f.serviceId);f.advance(-1000);
+ const read=await readNativeDispute(f.pool,f.actor('dispute','patient'),f.id,f.clock);
+ assert.equal(read.reporting.canReport,true);assert.equal(Date.parse(read.reporting.eligibleAt)-Date.parse(read.reporting.serverNow),1000);
+ assert.equal(f.calls.some(sql=>/^(INSERT|UPDATE)/.test(sql)),false);
+ await assert.rejects(f.submit('doctor_no_show'),error=>error instanceof DoctorAbsenceTooEarlyError&&Date.parse(error.data.eligibleAt)-Date.parse(error.data.serverNow)===1000);
+ assert.equal(f.report(),null);assert.equal(f.deliveries.length,0);assert.equal(f.state().events.length,0);assert.equal((f.state().row as any).reviewHold,false);
+ f.advance(1000);const first=await f.submit('doctor_no_show');const again=await f.submit('doctor_no_show');assert.equal(first.reportId,again.reportId);assert.equal(f.deliveries.length,1);
+ const other=disputeFixture();other.advance(-1000);await other.submit('technical_failure');assert.ok(other.report());
+ const stale=disputeFixture();stale.state().row.status='cancelled';await assert.rejects(stale.submit(),statusIs(409));assert.equal(stale.deliveries.length,0);
+ await assert.rejects(readNativeDispute(f.pool,{...f.actor('dispute','patient'),authId:randomUUID()},f.id,f.clock),statusIs(403));
+});
+
+test('native dispute snapshots accept direct investigation and validate every completed outcome',async t=>{
+ const f=disputeFixture();nativeFlags(t,f.serviceId);await f.submit();
+ const direct=f.event();await f.receive(direct);assert.equal(f.report().stage,3);assert.equal((f.state().row as any).reviewHold,true);
+ assert.deepEqual(await f.receive(direct),{applied:true});
+ assert.deepEqual(await f.receive({...direct,event_id:randomUUID(),state_version:1}),{applied:false,reason:'stale_event'});
+ await assert.rejects(f.receive({...direct,outcome_explanation:'Changed reuse'}),statusIs(409));
+ for(const outcome of ['complete','invalidate','reschedule'] as const){
+  const proposal=f.event({stage:4,intake_status:'completed',decision_id:randomUUID(),outcome_tag:outcome,outcome_explanation:'  Proposed patient resolution  '});
+  assert.equal(nativeEvent.parse(proposal).outcome_explanation,'Proposed patient resolution');
+  for(const patch of [{decision_id:null},{outcome_tag:null},{outcome_explanation:null},{outcome_explanation:'    '},{outcome_explanation:'abcd'}])assert.equal(nativeEvent.safeParse({...proposal,...patch}).success,false);
+  const applied=disputeFixture();await applied.submit();process.env.VITAL_TRACE_SERVICE_ACTOR_ID=applied.serviceId;
+  const decision=randomUUID(),explanation='Proposed patient resolution';await applied.receive(applied.event({stage:4,intake_status:'completed',decision_id:decision,outcome_tag:outcome,outcome_explanation:explanation}));
+  await applied.respond('acknowledge');await applied.receive(applied.event({stage:5,intake_status:'resolved',decision_id:decision,outcome_tag:outcome,outcome_explanation:explanation,resolution_method:'patient_acknowledged'}));
+  assert.equal(applied.state().row.status,outcome==='complete'?'confirmed':outcome==='invalidate'?'invalid':'in_review');
+  if(outcome==='invalidate')assert.ok(applied.effects.includes('cancel'));
+  if(outcome==='reschedule')assert.equal(applied.report().rescheduleGranted,true);
+ }
+ const legacy=disputeFixture();await legacy.submit();process.env.VITAL_TRACE_SERVICE_ACTOR_ID=legacy.serviceId;await legacy.receive(legacy.event({stage:2,intake_status:'approved'}));assert.equal(legacy.report().stage,2);
+ const rejected=disputeFixture();await rejected.submit();process.env.VITAL_TRACE_SERVICE_ACTOR_ID=rejected.serviceId;const deadline=rejected.state().row.completionDeadlineAt;await rejected.receive(rejected.event({stage:2,intake_status:'rejected',ticket_id:null,rejection_reason:'Not eligible for investigation'}));assert.equal(rejected.state().row.status,'confirmed');assert.equal((rejected.state().row as any).reviewHold,false);assert.deepEqual(rejected.state().row.completionDeadlineAt,deadline);await assert.rejects(rejected.submit(),statusIs(409));
+});
+
+test('native dispute responses preserve deadlines and confirmed outcomes through retries',async t=>{
+ const f=disputeFixture();nativeFlags(t,f.serviceId);await f.submit();await f.receive(f.event());
+ const decision=randomUUID(),proposal=f.event({stage:4,intake_status:'completed',decision_id:decision,outcome_tag:'complete',outcome_explanation:'Complete after owner checks'});
+ const receipt=await f.receive(proposal);const originalDeadline=f.state().row.completionDeadlineAt;f.advance(3600000);
+ assert.deepEqual(await f.receive(proposal),receipt);await f.receive(f.event({...proposal,event_id:randomUUID(),state_version:f.report().stateVersion+1}));assert.equal(new Date(f.report().acknowledgmentDeadlineAt).toISOString(),receipt.acknowledgment_deadline_at);
+ await f.respond('reject','Still missing documents');assert.equal(f.report().stage,4);assert.equal(f.responses[0].status,'pending');assert.equal((f.state().row as any).reviewHold,true);
+ f.advance(73*3600000);assert.deepEqual(await f.timeout(),{confirmed:false});
+ await f.receive(f.event({decision_id:decision}));assert.equal(f.report().stage,3);assert.equal(f.report().acknowledgmentDeadlineAt,null);assert.equal(f.responses[0].status,'completed');
+ const next=randomUUID();await f.receive(f.event({stage:4,intake_status:'completed',decision_id:next,supersedes_decision_id:decision,outcome_tag:'complete',outcome_explanation:'Updated completion resolution'}));
+ assert.equal(new Date(f.report().acknowledgmentDeadlineAt).getTime(),f.clock()+72*3600000);
+ await assert.rejects(f.respond('reject','bad'));
+ const response=await f.respond('acknowledge');assert.equal(response.operationStatus,'pending');assert.equal(f.state().row.status,'in_review');f.advance(73*3600000);assert.deepEqual(await f.timeout(),{confirmed:false});
+ const final=f.event({stage:5,intake_status:'resolved',decision_id:next,outcome_tag:'complete',outcome_explanation:'Updated completion resolution',resolution_method:'patient_acknowledged'});await f.receive(final);await f.receive(final);
+ assert.equal(f.state().row.status,'confirmed');assert.deepEqual(f.state().row.completionDeadlineAt,originalDeadline);assert.equal(f.responses[1].status,'completed');
+ const auto=disputeFixture();process.env.VITAL_TRACE_SERVICE_ACTOR_ID=auto.serviceId;await auto.submit();const autoDecision=randomUUID();await auto.receive(auto.event({stage:4,intake_status:'completed',decision_id:autoDecision,outcome_tag:'reschedule',outcome_explanation:'Choose a replacement slot'}));assert.deepEqual(await auto.timeout(),{confirmed:false});auto.advance(72*3600000);const timeout=await auto.timeout();assert.equal(timeout.confirmed,true);assert.deepEqual(await auto.timeout(),timeout);await assert.rejects(auto.respond('acknowledge'),statusIs(409));await auto.receive(auto.event({stage:5,intake_status:'auto_resolved',decision_id:autoDecision,outcome_tag:'reschedule',outcome_explanation:'Choose a replacement slot',resolution_method:'auto_resolved_72h'}));assert.equal(auto.report().rescheduleGranted,true);assert.equal((auto.state().row as any).reviewHold,true);assert.equal(auto.reviews.length,1);
 });

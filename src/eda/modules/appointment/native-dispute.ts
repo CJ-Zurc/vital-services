@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
-import { DomainError, requireScope, type Actor } from '../../contracts/actor.js';
+import { DomainError, DoctorAbsenceTooEarlyError, requireScope, type Actor } from '../../contracts/actor.js';
 import { requestHash } from '../../infrastructure/security.js';
 import { appendSqlOutbox } from '../../infrastructure/outbox.js';
 import { appointmentCommand, appointmentOwn, lockAppointment, membership, appointmentTransition } from './appointment.js';
@@ -20,7 +20,7 @@ export const nativeEvent = z.object({
   decided_by_admin_id: uuid.nullable(), decided_at: utc.nullable(), rejection_reason: z.string().max(5000).nullable(),
   ticket_id: uuid.nullable(), ticket_number: z.string().max(50).nullable(), dispute_seq: z.number().int().nullable(),
   decision_id: uuid.nullable(), supersedes_decision_id: uuid.nullable(),
-  outcome_tag: z.enum(['reschedule','invalidate','complete']).nullable(), outcome_explanation: z.string().max(5000).nullable(),
+  outcome_tag: z.enum(['reschedule','invalidate','complete']).nullable(), outcome_explanation: z.string().trim().min(5).max(5000).nullable(),
   resolution_method: z.enum(['patient_acknowledged','auto_resolved_72h']).nullable(),
   fault_classification:z.enum(['doctor_fault','patient_fault','mutual_absence','other']).nullable(),
   refund_approved: z.boolean(), refund_reference: z.string().max(255).nullable(), refund_issued_at: utc.nullable(),
@@ -28,6 +28,8 @@ export const nativeEvent = z.object({
   const stages={approved:2,rejected:2,in_process:3,completed:4,resolved:5,auto_resolved:5};
   if(stages[value.intake_status]!==value.stage||value.stage===5&&(value.intake_status==='resolved'?value.resolution_method!=='patient_acknowledged':value.resolution_method!=='auto_resolved_72h')||value.stage!==5&&value.resolution_method!==null)
     ctx.addIssue({code:'custom',message:'Inconsistent dispute stage and resolution method'});
+  if(value.stage===4&&(!value.decision_id||!value.outcome_tag||!value.outcome_explanation))
+    ctx.addIssue({code:'custom',message:'A completed proposal requires a decision, outcome and explanation'});
 });
 export type NativeEvent = z.infer<typeof nativeEvent>;
 export const nativeResponse = z.object({decision_id: uuid, reason: z.string().trim().min(5).max(2000).optional()}).strict();
@@ -51,7 +53,8 @@ export async function submitNativeDispute(pool: Pool, actor: Actor, id: string, 
     if (row.consultationType !== 'virtual' || row.status !== 'confirmed') unavailable('APPOINTMENT_APPEAL_INELIGIBLE');
     if (input.expectedVersion !== undefined && input.expectedVersion !== row.version) unavailable('APPOINTMENT_VERSION_CHANGED');
     if (row.scheduledAt.getTime() > clock() || effectiveCompletionDeadline(row).getTime() <= clock()) unavailable('APPOINTMENT_APPEAL_INELIGIBLE');
-    if (input.complaint_type === 'doctor_no_show' && clock() < row.scheduledAt.getTime() + 15 * 60000) unavailable('APPOINTMENT_NO_SHOW_TOO_EARLY');
+    const now = clock(), eligibleAt = row.scheduledAt.getTime() + 15 * 60000;
+    if (input.complaint_type === 'doctor_no_show' && now < eligibleAt) throw new DoctorAbsenceTooEarlyError(eligibleAt, now);
     const evidence = (await tx.query(`SELECT * FROM trace_dispute_evidence WHERE id=ANY($1::uuid[]) AND "appointmentId"=$2 AND "reporterAuthId"=$3 AND "reportId" IS NULL AND status IN ('quarantined','verified') FOR UPDATE`,
       [input.evidence_ids, id, actor.authId])).rows;
     if (evidence.length !== input.evidence_ids.length || new Set(input.evidence_ids).size !== input.evidence_ids.length) unavailable('APPOINTMENT_EVIDENCE_DENIED', 403);
@@ -94,13 +97,16 @@ export async function respondNativeDispute(pool: Pool, actor: Actor, id: string,
     return {operationId,operationStatus:'pending'};
   });
 }
-export async function readNativeDispute(pool:Pool,actor:Actor,id:string){
+export async function readNativeDispute(pool:Pool,actor:Actor,id:string,clock=Date.now){
   requireScope(actor,'appointments.dispute',id);await membership(pool,actor,'patient');
   const row=await locklessOwned(pool,actor,id);
   const report=(await pool.query(`SELECT ad.*,r.id AS "responseOperationId",r.status AS "responseStatus" FROM appointment_disputes ad
     LEFT JOIN trace_dispute_responses r ON r."reportId"=ad.id AND r."decisionId"=ad."decisionId" WHERE ad."appointmentId"=$1`,[id])).rows[0];
   if(report&&report.reporterAuthId!==actor.authId)unavailable('APPOINTMENT_DISPUTE_REVIEW_REQUIRED');
+  const now=clock();
   return {enabled:disputesEnabled(),contactRequired:row.status==='completed'||Boolean(report?.rejectionReason),
+    reporting:{canReport:disputesEnabled()&&!report&&row.consultationType==='virtual'&&row.status==='confirmed'&&row.scheduledAt.getTime()<=now&&effectiveCompletionDeadline(row).getTime()>now,
+      eligibleAt:new Date(row.scheduledAt.getTime()+15*60000).toISOString(),serverNow:new Date(now).toISOString()},
     hospitalPhone:process.env.VITAL_BGH_CONTACT_PHONE??null,hospitalAddress:process.env.VITAL_BGH_CONTACT_ADDRESS??null,
     report:report?{reportId:report.id,caseId:report.traceCaseId,stage:report.stage,rejectionReason:report.rejectionReason,
       ticketNumber:report.traceTicketNumber,disputeSeq:report.traceDisputeSeq,decisionId:report.decisionId,proposedOutcomeTag:report.proposedOutcomeTag,

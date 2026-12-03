@@ -65,3 +65,7 @@ rollout. Maya callback admission is retired (410). Existing history is preserved
 refund automation and live activation remain excluded.
 
 See [booking, names, pagination and F2F investigation](booking-identity-performance-status.md).
+
+- [TRACE workflow handoff and doctor-absence reporting](integrations/trace/patient-feedback/VITAL_TRACE_Dispute_Workflow_Handoff.md).
+
+- [TRACE workflow review and remaining TRACE actions](integrations/trace/patient-feedback/VITAL_TRACE_Workflow_Review_and_Remaining_Actions.md).
