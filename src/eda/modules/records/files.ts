@@ -70,7 +70,7 @@ export function createRecordsFiles(pool:Pool,config:RecordsConfig,storage:Record
       const files=(await pool.query<RecordsAssetRow>(`SELECT * FROM records_file_assets WHERE "patientId"=$1 AND kind='upload' ORDER BY "createdAt" DESC,id LIMIT $2 OFFSET $3`,[p.userId,filter.limit,(filter.page-1)*filter.limit])).rows;
       return{items:files.map(file=>({id:file.id,assetId:file.id,hrecordId:null,patientId:p.userId,recordType:file.mimeType,sourceLabel:'external_patient_submitted',...unprotectPayload<Record<string,unknown>>(config.keyring,{patientId:p.userId,resourceId:file.id,schema:'file.v1'},file.protectedPayload),filePath:null,createdAt:file.createdAt.toISOString(),version:file.version,processingState:file.state,operationStatus:file.state==='ready'?'completed':file.state,byteLength:Number(file.byteLength)})),total,page:filter.page,limit:filter.limit};
     },
-    async link(actor:Actor,id:string,meta:AppointmentCommand,body:unknown,integration=false){const input=z.object({expectedVersion:z.number().int().nonnegative()}).strict().parse(body);
+    async link(actor:Actor,id:string,meta:AppointmentCommand,body:unknown,integration=false){const input=z.object({expectedVersion:z.number().int().nonnegative(),content:z.boolean().optional()}).strict().parse(body);
       if(integration){const asset=await readAsset(pool,id);await authorize(pool,actor,asset,true);if(asset.state!=='ready'||!asset.publishedKey)recordsDenied(409,'RECORDS_FILE_NOT_READY');
         if(asset.version!==input.expectedVersion)recordsDenied(409,'RECORDS_FILE_VERSION_CHANGED');
         const tx=await pool.connect();try{await tx.query('BEGIN');
@@ -91,9 +91,9 @@ export function createRecordsFiles(pool:Pool,config:RecordsConfig,storage:Record
         return{assetId:asset.id};
       });
       const tx=await pool.connect();let asset:RecordsAssetRow;try{await tx.query('BEGIN');asset=await readAsset(tx,id);await authorize(tx,actor,asset,false);if(asset.state!=='ready'||!asset.publishedKey)recordsDenied(409,'RECORDS_FILE_NOT_READY');await tx.query('COMMIT');}catch(error){await tx.query('ROLLBACK');throw error;}finally{tx.release();}
-      if(actor.role==='doctor'){
+      if(actor.role==='doctor'||(!integration&&input.content===true)){
         if(!storage.readFinal)recordsDenied(503,'RECORDS_FILE_PROXY_UNAVAILABLE');
-        const bytes=await storage.readFinal(asset.publishedKey!,{contentHash:asset.contentHash!,byteLength:Number(asset.byteLength),mimeType:asset.mimeType as RecordsMime});
+        const bytes=await storage.readFinal(asset.publishedKey!,{contentHash:asset.publishedHash!,byteLength:Number(asset.byteLength),mimeType:asset.mimeType as RecordsMime});
         const check=await pool.connect();try{await check.query('BEGIN');await authorize(check,actor,asset,false);await check.query('COMMIT');}catch(e){await check.query('ROLLBACK');throw e;}finally{check.release();}
         return{contentBase64:bytes.toString('base64'),mimeType:asset.mimeType};
       }

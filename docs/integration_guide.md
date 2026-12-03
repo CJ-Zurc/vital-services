@@ -131,3 +131,7 @@ See [v6 PDF-only fixes](v6-portal-records.md) for retired features, duplicate-re
 ## TRACE workflow alignment — 3 December 2026
 
 See [the workflow handoff](integrations/trace/patient-feedback/VITAL_TRACE_Dispute_Workflow_Handoff.md) for the owned reporting-time read, early-submission error contract and source versus paired acceptance evidence.
+
+## Records episode status metadata
+
+The existing doctor-owned episode read includes `consultationType`, nullable `paymentStatus`, and `paperworkClosed`. Payment data is projected only for the current appointment/lineage/association and without a review hold; missing data remains unknown. It grants no additional record or issuance permission. See [completion and patient badges](patient-status-completion-modal.md).
