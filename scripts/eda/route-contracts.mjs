@@ -13,6 +13,8 @@ const methods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIO
 const hash = text => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
 // A review snapshot, not a parity certificate. Changes require a fresh source review.
 const reviewedHashes = Object.freeze({
+  'app/api/documents/medical-certificate/[documentId]/route.ts': '5393bbab074cec8a776a6add7e0c556b1ebf1ff5e257c380e6c67f7dd04524ae',
+  'app/api/documents/medical-certificate/[documentId]/file/route.ts': '5393bbab074cec8a776a6add7e0c556b1ebf1ff5e257c380e6c67f7dd04524ae',
   'tests/symptom-report-bff.test.ts': 'ffb2548eefb492428dd6e6abef44538c61f4fc50635aa061bd5586afe07dfa19',
   'lib/symptom-report.ts': '215d73c8884a12e1ec2586c8e8aa65c349cd64fea8d87d09571d08afcfe6db1e',
   'app/api/admin/analytics/symptoms/export/route.ts': 'c53e21d27c98cd9d53b644de4024e67069999b653540ee7138d1ab76ba0baa56',
@@ -64,7 +66,7 @@ const reviewedHashes = Object.freeze({
   'lib/eda/audit-bff.ts': 'c619eb562a710bb09ceb182f96987ba71754ade13b47ae712f44894fbc463463',
   'app/api/admin/audit-logs/export/route.ts': 'a5e810c29912b92829c124dc619f9bfa382f41043131cba8afa09f98f8459a49',
   'app/api/admin/audit-logs/route.ts': '60c155976ad3e852c31dddadea4a2ea76f5060c1839076f1e2277bf442cef74e',
-  'lib/eda/intelligence-bff.ts': '27c5ecca89b01b12b4f832ecc31c061946915a1ce73448cb2e0f964f503bf248',
+  'lib/eda/intelligence-bff.ts': '3fed93b0b7ef8ff2e24f3294206a59d79f2f39651a675d48c92c3844293f6b50',
   'lib/eda/intelligence-paths.ts': '39768456924e92afac07ca8481407b29088c7489d0f9c7a07d5905c53ea56a40',
   'tests/intelligence-paths.test.ts': 'ef9802b3d1408623832841b706e1e8a4ed0e9693682827e5a99a6aaef1fb6a4e',
   'tests/intelligence-departments.test.ts': 'ff4912c60f6ef9fc1169be3183dffefd643d1bc3b0e956040cb0fcff1000b462',
@@ -240,7 +242,7 @@ const reviewedHashes = Object.freeze({
   'lib/allergies.ts': '90c0767d3818cc6dea00d19dd374b35b40f08aae2421f38c88553c0d49e13ff1',
   'lib/appointment-action-state.ts': '2ae653de9b6bfe64f8505881987ff4f30a01172be866126a27eb17df484106ff',
   'lib/appointment-lifecycle.ts': '083c9a2adaa26c9228df10312aa977737107bf709991fa25904c2d137e968fd3',
-  'lib/appointment-serializer.ts': '275ddc71d3c8c1f500b69417ccefec46f95286e319736a791750cfbec210cc33',
+  'lib/appointment-serializer.ts': '36185f7f64293d5c55ddfc30c43d0cf1ae30e5a39927f4a3deceb168c2a09f7a',
   'lib/auth-error-response.ts': 'e0aa15e80079cbf066cb4926636a7f322c2c8c8cb9a722ff1c4254ccba0547d9',
   'lib/auth-errors.ts': '90e5ea727d415ea7d22cf2f3e00a9022ad179ef7187518d1e483fc0171b3de1c',
   'lib/auth-profile-format.ts': '7b747465ce29a41dabd9cfb06927e90a1eeca55c66d8f9fe1ec28510d0a6f27d',
@@ -297,17 +299,17 @@ const reviewedHashes = Object.freeze({
   'lib/eda/profile-registration.ts': '07ca27c21521d8a57ea3937d1081688e5719d82be92ab678d2d5b0afccde69f3',
   'lib/eda/profile.ts': '675dcb211b0e8c66e1198719ee86d57d467ec3d8eb5168dcc3bfb40b8e59a398',
   'lib/eda/public-registration.ts': '7edf5c637ab3916e182693b9fd7b02e4173c61b775a36fb62bd5524e3d64ce6b',
-  'lib/eda/records-bff.ts': 'b31bf28573a483d4ec00ad32fff526a49ef9fbc335736ea6cf64d6bdd6dc666a',
+  'lib/eda/records-bff.ts': 'a6f85c79c1472de6594e721a2d7b2b8bfe3fd30fca54f762da964af81a36c5aa',
   'lib/eda/records-composition.ts': '2bf387e73341822eecebe50e3860a4461a0d28f52054708b6114888f090679fa',
   'lib/eda/records-dto.ts': 'a3bb99ac73bd619682d4bb127bef7af8cea1f1c5fb3480761cfad9c36394d060',
   'lib/eda/records-pages.ts': '97ad756447f5c71df7997cf1686629590f84c786ebe2e333fe1ced0d792c4cf5',
-  'lib/eda/records-paths.ts': '1d04d2410401ebf0a6479bee57cd4fc9c7772293b58a4a976b97d3536bbfe0e6',
+  'lib/eda/records-paths.ts': 'e3f4ba503ecfd3432fd7b0113e80edb97bff446f7fbb5b5dc53bfa57a674b6a5',
   'lib/eda/records-upload.ts': '9d5b67bb5407ffe2a96fd36a27b724147ea57176586ee94796adc1a7af34cbac',
   'lib/eda/records.ts': '26da670d769ba6d5c77d52958d04bfe71e5123aac7c476a72b473e89db8d3204',
   'lib/eda/request-body.ts': '7a78782d69c435e689b110eee50541ed73795c6bfcdb2aaa43ca6da10c71b0d5',
   'lib/eda/stream-bff.ts': '2fa4d988f94763e0876d4b4995c843c155846c1a61dd96ad537fed6ed01e32c7',
   'lib/eda/stream-transport.ts': 'ada0197f643603eb27a9659728a2629b0301ea96e81477afa5b737730037fd5d',
-  'lib/eda/transport.ts': 'bd9329dfc5f5cf88e20856fff35503956c1e4aa020396aef94a565d7e9cc318b',
+  'lib/eda/transport.ts': 'dac5bd60beab7054b1000c0f40b69916bde1bb5c4221be266953c4c2b7edfcf4',
   'app/api/internal/vital/readiness/route.ts': 'c066a613626e5f1c1823000e40b0349099478f841d593ae571a28fc47fc31a81',
   'tests/eda-readiness.test.ts': 'a37c0db033d0143465be8faf2472406e4a4ed75cb86000c6947ee1591cb2c16a',
   'lib/eda/video-cookie.ts': 'eb9a0292fa6fc35c3fd1a70a8f12d9cb54a5d2f7eed15b4834b8adf8e92e5936',
@@ -340,7 +342,7 @@ const reviewedHashes = Object.freeze({
   'lib/server-logger.ts': '0049707338533fca27a8049054f89f0c345dd48d54c46ae06dede3dd975c4c82',
   'lib/server-rbac.ts': '9ae2feaab1a9ed2e4e8348f287a083bf89751f49fb406e55c60677d366423614',
   'lib/session-response.ts': '264bd257a1aad67c27f211f8f7d7d1cef2782f2dd45d39706ff836a1a21c5143',
-  'lib/sso-return.ts': '0b6cd46792948116fca7d14ea69a6af7b1a4981734f77b211e5ee27fb7fd83db',
+  'lib/sso-return.ts': 'f9e707502db0ddaf293bbdd058f31c263dd57845083f78c7c7844d1fa32e4a2d',
   'lib/sso-session.ts': '3d59568747c6a36d8f0fa244a53090be47cea4f0b1c6b9bc1437cb1d623c17c6',
   'lib/trace-departments.ts': 'dfb3ec3f6141a3d7523eeb4af0a523d753a44a332cc15ad57d52ae319b49e8cd',
   'lib/useAuthStore.ts': 'df13c11221360a3eaf70baa3f40150c50813fde91ecd660723ed7e1a5d16b946',
@@ -367,7 +369,7 @@ const reviewedHashes = Object.freeze({
   'tests/eda-profile.test.ts': '198604292cd5741d9d821bdd3a2fc938f82bf665e74c9d7f3e6a365f879e4b94',
   'tests/eda-public-registration.test.ts': '9337759ae24ce0551a5e0d94987a23923732577924368377e9ab9a9c870783f2',
   'tests/eda-records-pagination.test.ts': '18a990da29ef3ef05cb9c1cc7ae2f846bcd5bc20a827a3c51d8262411d4cd2db',
-  'tests/eda-records.test.ts': '115acf9d5e57fe8aca79c2fa5ac85a595b5bb4029ca3831eb4b5113877a646c6',
+  'tests/eda-records.test.ts': 'a29c33a7db5edabd50b3d26d8d24f032dd5ba4c98f0c311befea8af965b5658a',
   'tests/eda-remaining-owners.test.ts': 'a65b4d4bf548a8cc80f51e411024ebeb7d0790c2ed9ba1f3d093e4a862e6ad6d',
   'tests/eda-sse.test.ts': '1fb489e045e2b0a4b57bd48071ee92b22a32a421107dd7042036aeedae69c2d2',
   'tests/eda-transport.test.ts': '391e65999f960fc66e3d6664430616c504954a48cc3dcfc8728ef6a1aa5ce9c5',
@@ -679,6 +681,8 @@ GET /api/admin/appointments/[appointmentId]/acknowledgment
 GET /api/admin/appointments/[appointmentId]/acknowledgment/file`);
 add('records', `
 GET,POST /api/doctor/signing-profile
+GET /api/documents/medical-certificate/[documentId]
+GET /api/documents/medical-certificate/[documentId]/file
 GET /api/documents/prescription/[documentId]
 GET /api/documents/prescription/[documentId]/file
 GET,POST /api/patient/files

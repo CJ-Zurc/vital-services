@@ -51,6 +51,14 @@ function finish(doc:PDFKit.PDFDocument,reference:string,clinical:boolean){const 
 function meta(doc:PDFKit.PDFDocument,args:PrescriptionPdf&SigningFields){field(doc,'Reference',args.accessCode);field(doc,'Patient',args.patientName);field(doc,'Age / Sex',`${args.patientAge??'Not recorded'} / ${args.patientSex??'Not recorded'}`);field(doc,'Address',args.patientAddress??'Not recorded');field(doc,'Issued',philippineDate(args.issuedAt,true));doc.moveDown(.5);}
 function sign(doc:PDFKit.PDFDocument,args:PrescriptionPdf&SigningFields){
  if(!args.signatureBase64||!args.signatureHash||!args.doctorLicense)throw new ArtifactError('DOCUMENT_SIGNING_EVIDENCE_REQUIRED');
+ if(args.templateVersion==='bgh-capstone-v3'){
+  if(doc.y>560)doc.addPage();const y=doc.y+8;const x=330;
+  doc.image(Buffer.from(args.signatureBase64,'base64'),x,y,{fit:[160,55]});
+  doc.font('bold').fontSize(10).text(args.doctorName,x,y+57,{width:210,align:'center'});
+  doc.font('regular').text('Prescriber · PRC License: '+args.doctorLicense,x,doc.y+3,{width:210,align:'center'});
+  for(const [label,value] of [['PTR',args.doctorPtr],['Contact',args.doctorContact],['Practice address',args.doctorAddress]])if(value)doc.text(label+': '+value,x,doc.y+3,{width:210,align:'center'});
+  doc.y+=12;return;
+ }
  if(doc.y>570)doc.addPage();doc.moveDown();const y=doc.y;doc.image(Buffer.from(args.signatureBase64,'base64'),340,y,{fit:[160,60]});doc.y=y+66;
  field(doc,'Prescriber',args.doctorName);field(doc,'PRC License',args.doctorLicense);
  if(args.s2License)field(doc,'PDEA S2',`${args.s2License} (${args.s2ValidFrom} to ${args.s2ValidUntil})`);
@@ -73,10 +81,14 @@ export async function bghPrescription(args:PrescriptionPdf&SigningFields,fonts?:
  doc.font('regular').fontSize(9).text('Scan to retrieve in VITAL. Authorized login required.\nVITAL reference only; no pharmacy verification or dispensing status.',148,y+12,{width:350});finish(doc,args.accessCode,true);return await result;
  }catch(error){doc.destroy();void result.catch(()=>{});throw error;}
 }
-export async function bghCertificate(args:CertificatePdf&SigningFields,fonts?:RecordsFontConfig){if(args.templateVersion==='bgh-capstone-v2'&&(!args.consultationDate||!Number.isFinite(args.consultationDate.getTime())))throw new ArtifactError('CERTIFICATE_CONSULTATION_DATE_REQUIRED');const{doc,result}=begin('MEDICAL CERTIFICATE',args.issuedAt,fonts);
- try{meta(doc,{...args,lines:[]});doc.font('regular').fontSize(11).text('This certifies that the patient named above was seen for a consultation.');doc.moveDown(.6);field(doc,'Purpose',args.purpose);field(doc,'Findings / diagnosis',args.diagnosis);if(args.consultationDate)field(doc,args.templateVersion==='bgh-capstone-v2'?'Consultation Date':'Consultation date',philippineDate(args.consultationDate));
+export async function bghCertificate(args:CertificatePdf&SigningFields,fonts?:RecordsFontConfig){if(['bgh-capstone-v2','bgh-capstone-v3'].includes(args.templateVersion??'')&&(!args.consultationDate||!Number.isFinite(args.consultationDate.getTime())))throw new ArtifactError('CERTIFICATE_CONSULTATION_DATE_REQUIRED');const{doc,result}=begin('MEDICAL CERTIFICATE',args.issuedAt,fonts);
+ try{meta(doc,{...args,lines:[]});doc.font('regular').fontSize(11).text('This certifies that the patient named above was seen for a consultation.');doc.moveDown(.6);field(doc,'Purpose',args.purpose);field(doc,'Findings / diagnosis',args.diagnosis);if(args.consultationDate)field(doc,['bgh-capstone-v2','bgh-capstone-v3'].includes(args.templateVersion??'')?'Consultation Date':'Consultation date',philippineDate(args.consultationDate));
  if(args.restStartDate||args.restEndDate)field(doc,'Recommended rest',`${args.restStartDate?philippineDate(args.restStartDate):'Not recorded'} to ${args.restEndDate?philippineDate(args.restEndDate):'Not recorded'}`);
- if(args.recommendation)field(doc,'Recommendation',args.recommendation);if(args.remarks)field(doc,'Remarks',args.remarks);sign(doc,{...args,lines:[]});finish(doc,args.accessCode,true);return await result;
+ if(args.recommendation)field(doc,'Recommendation',args.recommendation);if(args.remarks)field(doc,'Remarks',args.remarks);sign(doc,{...args,lines:[]});if(args.templateVersion==='bgh-capstone-v3'){
+ if(!args.retrievalUrl)throw new ArtifactError('CERTIFICATE_QR_ORIGIN_REQUIRED');const url=new URL(args.retrievalUrl);
+ if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw new ArtifactError('CERTIFICATE_QR_ORIGIN_REQUIRED');
+ if(doc.y>640)doc.addPage();const y=doc.y+8;doc.image(await QRCode.toBuffer(url.href,{type:'png',margin:4,width:240}),48,y,{width:90});doc.font('regular').fontSize(9).text('Scan to retrieve in VITAL. Authorized login required.',148,y+12,{width:350});
+ }finish(doc,args.accessCode,true);return await result;
  }catch(error){doc.destroy();void result.catch(()=>{});throw error;}
 }
 export async function createAcknowledgmentPdfBuffer(args:AcknowledgmentPdf,fonts?:RecordsFontConfig){if(!Number.isSafeInteger(args.amountCentavos)||args.amountCentavos<=0)throw new ArtifactError('RECEIPT_AMOUNT_INVALID');

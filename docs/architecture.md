@@ -93,3 +93,6 @@ See [the workflow handoff](integrations/trace/patient-feedback/VITAL_TRACE_Dispu
 ## Immutable symptom reporting
 
 See [Symptom Recognition and Patient Corrections](symptom-recognition-corrections.md) for the paired admin reads/CSV, pinned run confirmation, immutable booking evidence, privacy rules and rollout. The existing v2 dashboard and Complaint Patterns remain compatible.
+
+
+V10: overdue pending rejection retains authorization, version and operation locks but is permitted after start; expiry maintenance becomes due at start for requests. New bgh-capstone-v3 PDFs align signing details and certificates carry authenticated retrieval QR links. Historical templates are retained.

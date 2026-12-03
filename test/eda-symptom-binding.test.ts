@@ -21,6 +21,7 @@ test('patient review pins exact analysis run and distinguishes zero-match succes
  const result=await module.execute(actor,'intakes/confirm',input) as {confirmationHash:string};assert.match(result.confirmationHash,/^[a-f0-9]{64}$/);assert.equal(row.confirmedOutcome,'succeeded');
  await assert.rejects(module.execute(actor,'intakes/confirm',{...input,analysisRunId:randomUUID()}),{code:'AI_ANALYSIS_RUN_CHANGED'});
  await assert.rejects(module.execute(actor,'intakes/confirm',{...input,expectedVersion:1}),{code:'AI_DRAFT_VERSION_CHANGED'});
+ await assert.rejects(module.execute(actor,'intakes/confirm',{...input,manualContinuation:true}),{code:'AI_ANALYSIS_RUN_CHANGED'});
  outcome='failed';await assert.rejects(module.execute(actor,'intakes/confirm',input),{code:'AI_ANALYSIS_RUN_CHANGED'});
  await module.execute(actor,'intakes/confirm',{...input,manualContinuation:true});assert.equal(row.confirmedOutcome,'failed');
  await assert.rejects(module.execute({...actor,role:'patient'},'intakes/confirm',input),{code:'AI_SANDBOX_DENIED'});
