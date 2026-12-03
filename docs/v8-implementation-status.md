@@ -1,0 +1,11 @@
+# v8 implementation status
+
+Branch: feat/vital/v8-symptom-analytics-portal. No commits, pushes, migration execution or staging changes.
+
+Implemented source changes: normal patient file navigation no longer forces JSON when binary is expected; QR prescription retrieval uses authenticated participant binary content and has separate View/Download actions with differentiated errors; doctor appointment Vitals UI and modal are removed; patient correction-history UI is hidden without deleting data or removing doctor historical viewing; rating action is next to Messages; dispute progress and resolution/refund sections use responsive VITAL cards.
+
+Scheduling: slot availability cuts off at start. New requestOrAppointmentExpired uses start only for pending and pending_patient_confirmation; accepted states retain the existing end-based helper. Booking already rejected past-start slots server-side. No payment, record-access or completion deadlines were changed.
+
+Remaining required work: original-AI/final-review snapshot migration and confirmation run binding, both analytics views and CSV, comprehensive form validation inventory/application, deployed acceptance. The analytics proposal file remains preserved and unchanged. This is not a completed implementation of the full plan.
+
+Verification of the implemented portal/scheduling subset: Web 397 passed; Services final rerun 585 passed with six integration skips; focused scheduling 14/14; paired contracts 9/9; Web TypeScript/BFF ownership passed. Both production builds passed. Five mocked production-browser journeys passed using full Chromium with production CSP: phone/desktop dispute cards and rating modal, removed doctor Vitals, QR PDF preview/download/authorization denial, and Health Records binary preview/error feedback. Inline PDFs require full Chromium; headless-shell left previews blank. These fixtures do not verify live clinical/file authorization or Services transport. Live acceptance remains pending. The isolated production server also logged missing integration configuration during route prefetch and a pre-existing blocked Google Fonts request; these were not treated as live integration passes. The first Services run had the prior end-time slot expectation; the assertion was updated to the agreed start cutoff and the full suite rerun successfully.
