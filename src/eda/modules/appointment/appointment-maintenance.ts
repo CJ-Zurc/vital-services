@@ -16,7 +16,7 @@ export function createAppointmentMaintenance(core:Pool,owners:AppointmentOwners,
     const candidates=(await core.query<{id:string}>(`SELECT a.id FROM appointments a LEFT JOIN schedules s ON s.id=a."scheduleSlotId"
       WHERE NOT(a.\"consultationType\"='in_person' AND a.status='confirmed') AND a.status IN ('pending','approved','confirmed','pending_patient_confirmation') AND a."reviewHold"=false AND a.status<>'in_review' AND a."maintenanceDueAt"<=NOW() AND (
         (a.status='confirmed' AND COALESCE(a."completionDeadlineAt",COALESCE(a."proposedEndAt",a."scheduledAt")+INTERVAL '48 hours')<=NOW()) OR
-        (a."expiryProcessedAt" IS NULL AND COALESCE((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila',a."proposedEndAt",a."scheduledAt")<=NOW()))
+        (a."expiryProcessedAt" IS NULL AND CASE WHEN a.status IN ('pending','pending_patient_confirmation') THEN a."scheduledAt" AT TIME ZONE 'UTC' ELSE COALESCE((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila',a."proposedEndAt",a."scheduledAt") END<=NOW()))
       ORDER BY a."maintenanceDueAt",a.id LIMIT 20`)).rows;
     let processed=0;
     for(const candidate of candidates){const tx=await core.connect();try{

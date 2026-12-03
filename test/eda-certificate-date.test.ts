@@ -11,7 +11,9 @@ test('certificates use the linked Philippine visit date instead of signing or br
  assert.throws(()=>certificateConsultationDate(null,new Date('invalid'),issued),/CERTIFICATE_CONSULTATION_DATE_INVALID/);
 });
 test('new certificates cannot silently render without their consultation date',async()=>{
- const input={templateVersion:'bgh-capstone-v2',accessCode:'SYNTHETIC',patientName:'Synthetic Patient',doctorName:'Synthetic Doctor',doctorLicense:'TEST-PRC',issuedAt:new Date('2026-12-03T12:00:00Z'),purpose:'Synthetic verification',diagnosis:'Synthetic finding'};
+ for(const templateVersion of ['bgh-capstone-v2','bgh-capstone-v3']){
+ const input={templateVersion,accessCode:'SYNTHETIC',patientName:'Synthetic Patient',doctorName:'Synthetic Doctor',doctorLicense:'TEST-PRC',issuedAt:new Date('2026-12-03T12:00:00Z'),purpose:'Synthetic verification',diagnosis:'Synthetic finding'};
  await assert.rejects(createCertificatePdfBuffer(input),/CERTIFICATE_CONSULTATION_DATE_REQUIRED/);
  await assert.rejects(createCertificatePdfBuffer({...input,consultationDate:new Date('invalid')}),/CERTIFICATE_CONSULTATION_DATE_REQUIRED/);
+ }
 });
