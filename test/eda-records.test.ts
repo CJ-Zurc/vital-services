@@ -112,8 +112,9 @@ function fixture(){
   const meta=()=>({operationId:randomUUID(),requestHash:'a'.repeat(64)});
   const receipt=(workflowId:string,payload:unknown,kind='snapshot',overrides:Record<string,unknown>={})=>jwt.sign({kind,workflowId,actorAuthId:doctorAuthId,patientId:ehrPatientId,caseId:ehrCaseId,payloadHash:clinicalHash(payload),externalSystemRef:'vital:appointment:'+id,
     iss:'uhse-ehr',aud:'vital-services.records',iat:Math.floor(now/1000),exp:Math.floor(now/1000)+60,jti:randomUUID(),...overrides},privateKey,{algorithm:'RS256',keyid:'ehr'});
-  const storage={key:(area:string,assetId:string,hash:string,mime:string)=>area+'/'+assetId+'/'+hash+(mime==='application/pdf'?'.pdf':'.png'),putQuarantine:async()=>{objectWrites++;},readQuarantine:async()=>Buffer.alloc(0),ensureFinal:async()=>{},inspectFinal:async()=>false,signedLink:async()=>'https://gateway.invalid/media?signature=private'};
-  return{prc:(value:string|null)=>{prcLicense=value;},removeSignature:()=>{hasSignature=false;},signature,now,id,patientId,patientAuthId,doctorId,doctorAuthId,ehrPatientId,ehrCaseId,pool,tx,config,actor,meta,receipt,state:()=>state,calls,module:createRecordsModule(pool,config,()=>now),files:createRecordsFiles(pool,config,storage,()=>now),lifecycle:createRecordsLifecycle(keyring,()=>now),
+  const finalReads: Array<{contentHash:string}> = [];
+  const storage={readFinal:async(_key:string,expected:{contentHash:string})=>{finalReads.push(expected);return Buffer.from('%PDF-final');},key:(area:string,assetId:string,hash:string,mime:string)=>area+'/'+assetId+'/'+hash+(mime==='application/pdf'?'.pdf':'.png'),putQuarantine:async()=>{objectWrites++;},readQuarantine:async()=>Buffer.alloc(0),ensureFinal:async()=>{},inspectFinal:async()=>false,signedLink:async()=>'https://gateway.invalid/media?signature=private'};
+  return{finalReads,prc:(value:string|null)=>{prcLicense=value;},removeSignature:()=>{hasSignature=false;},signature,now,id,patientId,patientAuthId,doctorId,doctorAuthId,ehrPatientId,ehrCaseId,pool,tx,config,actor,meta,receipt,state:()=>state,calls,module:createRecordsModule(pool,config,()=>now),files:createRecordsFiles(pool,config,storage,()=>now),lifecycle:createRecordsLifecycle(keyring,()=>now),
     revoked:()=>{revoked=true;},consent:(v:boolean)=>{consented=v;},busy:()=>{busy=true;},stale:()=>{paymentStale=true;},fail:()=>{outboxFail=true;},profileVersion:(v:number)=>{profileVersion=v;},partyCalls:()=>partyCalls,objectWrites:()=>objectWrites};
 }
 
@@ -283,7 +284,8 @@ test('EDA Records historical file access checks consent on the authorizing snaps
     if(sql.includes('SELECT a.id FROM appointments'))return{rows:[],rowCount:0};
     return{rows:[],rowCount:0};}};
   const pool={connect:async()=>tx,query:tx.query.bind(tx)} as unknown as Pool;
-  const storage={key:()=>'',putQuarantine:async()=>{},readQuarantine:async()=>Buffer.alloc(0),ensureFinal:async()=>{},inspectFinal:async()=>false,signedLink:async()=>''};
+  const finalReads: Array<{contentHash:string}> = [];
+  const storage={readFinal:async(_key:string,expected:{contentHash:string})=>{finalReads.push(expected);return Buffer.from('%PDF-final');},key:()=>'',putQuarantine:async()=>{},readQuarantine:async()=>Buffer.alloc(0),ensureFinal:async()=>{},inspectFinal:async()=>false,signedLink:async()=>''};
   const files=createRecordsFiles(pool,f.config,storage,()=>f.now);
   await assert.rejects(files.read(f.actor('file.read',assetId),assetId),isCode('RECORDS_FILE_ACCESS_DENIED'));
   assert.deepEqual(queries.filter(q=>q.sql.includes('SELECT accepted')).map(q=>q.args[1]),[episode]);
@@ -533,4 +535,14 @@ test('Records runtime requires scanner paths for signing and artifact owners',as
     const runtime=recordsRuntime({corePool:{} as Pool},undefined,{...env,VITAL_RECORDS_CLAMAV_SOCKET:'/run/clamav/clamd.sock',VITAL_RECORDS_CLAMAV_CONFIG:'/run/clamav/clamd.conf'});
     assert.ok(runtime?.signing);assert.equal(typeof runtime.artifactTick,'function');
   }finally{await rm(directory,{recursive:true,force:true});}
+});
+
+
+test('EDA Records content reads verify published hashes rather than original upload hashes',async()=>{
+  const f=fixture(),meta=f.meta(),bytes=Buffer.from('%PDF-1.7\nsynthetic');
+  await f.files.upload(f.actor('upload',meta.operationId,'patient'),meta,{operationId:meta.operationId,byteLength:bytes.length,sha256:sha256(bytes),mimeType:'application/pdf',title:'Synthetic',description:null},bytes);
+  const asset=f.state().assets.get(meta.operationId); Object.assign(asset,{state:'ready',publishedKey:'final/synthetic.pdf',publishedHash:'b'.repeat(64),version:1});
+  const output=await f.files.link(f.actor('file.link',meta.operationId,'patient'),meta.operationId,f.meta(),{expectedVersion:1,content:true});
+  assert.equal(output.contentBase64,Buffer.from('%PDF-final').toString('base64'));
+  assert.equal(f.finalReads[0]!.contentHash,'b'.repeat(64));
 });
