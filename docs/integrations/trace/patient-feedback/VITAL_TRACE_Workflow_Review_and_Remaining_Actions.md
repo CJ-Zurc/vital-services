@@ -30,6 +30,6 @@ Source: [TRACE resolution validator](https://github.com/Oeubx/TRACE_Backend/blob
 
 VITAL Web and Services are delivered from `feat/appointment/trace-dispute-workflow` into their respective `development` branches. Release compatible versions together: the owned appeal-status DTO now includes reporting eligibility and UTC timing fields consumed by Web.
 
-Before incorporating the latest development changes, local verification passed: Services 581 passed / 7 skipped (588 total), Web 391 passed, both production builds, and Web's BFF ownership check. The full workflow handoff records verification methods, post-integration results and limits. No new testing dependency, API route, migration, activation setting or TRACE source change is included in this VITAL delivery.
+After incorporating Services development `6075fec` and Web development `eea494d`, repeated local verification passed: Services 581 passed / 7 skipped (588 total), Web 391 passed, and both production builds. Web's BFF ownership check also passed. The full workflow handoff records verification methods and limits. No new testing dependency, API route, migration, activation setting or TRACE source change is included in this VITAL delivery.
 
 No browser or live round-trip acceptance is claimed. Existing VM logs diagnose only the deployed revision and cannot certify visual countdown behavior or another source revision. No VM container was created, rebuilt or restarted for this work.

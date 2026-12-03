@@ -69,3 +69,5 @@ See [booking, names, pagination and F2F investigation](booking-identity-performa
 - [TRACE workflow handoff and doctor-absence reporting](integrations/trace/patient-feedback/VITAL_TRACE_Dispute_Workflow_Handoff.md).
 
 - [TRACE workflow review and remaining TRACE actions](integrations/trace/patient-feedback/VITAL_TRACE_Workflow_Review_and_Remaining_Actions.md).
+
+See [v6 PDF-only fixes](v6-portal-records.md) for retired features, duplicate-request state, immutable document corrections and the Records media configuration handoff.

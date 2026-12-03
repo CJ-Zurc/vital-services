@@ -101,3 +101,7 @@ Local verification completed:
 Browser interaction verification was stopped at the owner's request; no browser acceptance or live TRACE round trip is claimed. Existing VM container logs verify only their deployed revision, not another local or unpublished release revision. No containers are created, rebuilt or restarted for this change.
 
 TRACE's reviewed source publishes Stage 3 immediately; confirm the deployed revision does the same. Paired acceptance must exercise the existing Gateway → Web → private Services boundary, a delayed timely patient response, stable duplicate proposal receipts, a rejected proposal with a renewed decision, and both timeout/response lock orderings. Keep integration enablement unchanged until those checks are recorded.
+
+### Development delivery verification — 3 December 2026
+
+Incorporated Services development `6075fec` and Web development `eea494d`, retaining the portal/records fixes. Repeated both full suites on the combined sources: Services 581 passed / 7 skipped (588 total), Web 391 passed, with zero failures. Both production builds passed again, including Web TypeScript and 173 generated pages. Source publication does not imply activation, staging deployment, browser acceptance or a live TRACE round trip.
