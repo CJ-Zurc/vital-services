@@ -649,3 +649,12 @@ test('native dispute responses preserve deadlines and confirmed outcomes through
  assert.equal(f.state().row.status,'confirmed');assert.deepEqual(f.state().row.completionDeadlineAt,originalDeadline);assert.equal(f.responses[1].status,'completed');
  const auto=disputeFixture();process.env.VITAL_TRACE_SERVICE_ACTOR_ID=auto.serviceId;await auto.submit();const autoDecision=randomUUID();await auto.receive(auto.event({stage:4,intake_status:'completed',decision_id:autoDecision,outcome_tag:'reschedule',outcome_explanation:'Choose a replacement slot'}));assert.deepEqual(await auto.timeout(),{confirmed:false});auto.advance(72*3600000);const timeout=await auto.timeout();assert.equal(timeout.confirmed,true);assert.deepEqual(await auto.timeout(),timeout);await assert.rejects(auto.respond('acknowledge'),statusIs(409));await auto.receive(auto.event({stage:5,intake_status:'auto_resolved',decision_id:autoDecision,outcome_tag:'reschedule',outcome_explanation:'Choose a replacement slot',resolution_method:'auto_resolved_72h'}));assert.equal(auto.report().rescheduleGranted,true);assert.equal((auto.state().row as any).reviewHold,true);assert.equal(auto.reviews.length,1);
 });
+
+// SCH-12: expiry is a read/access cutoff, not a prohibition on disposition.
+test('overdue pending rejection commits once even after expiry processing',async()=>{
+ const f=fixture();Object.assign(f.state().row,{scheduledAt:new Date(f.now-7200000),proposedEndAt:new Date(f.now-3600000),expiryProcessedAt:new Date(f.now-1000)});
+ const workflowId=randomUUID();await assert.rejects(f.module(true).prepareWorkflow(f.actor('workflow.prepare'),f.meta(),{workflowId,kind:'approve',appointmentId:f.id,expectedVersion:0,meetingProvider:'gmeet',meetingUrl:'https://meet.google.com/abc-defg-hij'}),{code:'APPOINTMENT_APPROVAL_INVALID'});
+ const meta=f.meta(),actor=f.actor('reject');const result=await f.module().reject(actor,f.id,meta,{expectedVersion:0,reason:'Overdue request'});
+ assert.equal(result.status,'rejected');assert.equal(f.state().logs.length,1);
+ assert.deepEqual(await f.module().reject(actor,f.id,meta,{expectedVersion:0,reason:'Overdue request'}),result);assert.equal(f.state().logs.length,1);
+});

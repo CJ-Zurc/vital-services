@@ -109,8 +109,8 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
     const page=prepareReadPage(actor,requests?'appointment-requests':dashboard?'doctor-dashboard-cards':actor.role==='doctor'&&filter.view?'doctor-appointment-pages':'appointments',
       {status:requests?'pending':filter.status??'all',dateFrom:filter.dateFrom??null,dateTo:filter.dateTo??null,ids:ids??null,q:filter.q??null,view:filter.view??null,appointmentId:filter.appointmentId??null,overlap:filter.overlap??null},filter,clock);
     const expiring=filter.status==='expired'?` AND a.status IN ('pending','approved','confirmed','pending_patient_confirmation')
-      AND COALESCE((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila',
-        a."proposedEndAt" AT TIME ZONE 'UTC',a."scheduledAt" AT TIME ZONE 'UTC')<=$6::timestamptz`:'';
+      AND CASE WHEN a.status IN ('pending','pending_patient_confirmation') THEN a."scheduledAt" AT TIME ZONE 'UTC' ELSE COALESCE((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila',
+        a."proposedEndAt" AT TIME ZONE 'UTC',a."scheduledAt" AT TIME ZONE 'UTC') END<=$6::timestamptz`:'';
     const pageResult=await readCollectionPage<ReadRow>(pool,page,{sql:`SELECT a.*,p."authId" AS "patientAuthId",d."authId" AS "doctorAuthId",d.specialty,
       s."slotDate"::text AS "slotDate",s."startTime"::text AS "startTime",s."endTime"::text AS "endTime",s."isPublished",s."consultationType" AS "slotType",
       ad.id AS "disputeId", ad."resolutionMethod", ad."rescheduleGranted" AND ad."rescheduleConsumedAt" IS NULL AS "disputeRescheduleAvailable",
