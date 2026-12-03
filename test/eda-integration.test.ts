@@ -248,6 +248,9 @@ test('EDA isolated PostgreSQL and RabbitMQ integration', {
         ids.push(pending.eventId);
         const tx = await pool.connect();
         try { await appendSqlOutbox(tx, pending); } finally { tx.release(); }
+        // TIMESTAMP(3) can round NOW() ahead of the immediate claim. This
+        // scenario tests lease ownership, so make its fixture explicitly due.
+        await pool.query('UPDATE outbox_events SET "nextAttemptAt"=NOW()-INTERVAL \'1 second\' WHERE id=$1', [pending.eventId]);
         const abandoned = `abandoned-${randomUUID()}`;
         const recovered = `recovered-${randomUUID()}`;
         assert.deepEqual((await claimOutbox(pool, abandoned, 1)).map(row => row.id), [pending.eventId]);

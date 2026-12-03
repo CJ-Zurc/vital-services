@@ -8,7 +8,7 @@ import type { IntelligenceModule } from '../modules/intelligence/module.js';
 import type { TLSSocket } from "node:tls";
 import jwt from "jsonwebtoken";
 import { z, ZodError } from "zod";
-import { DomainError, AppointmentPendingConflictsError } from "../contracts/actor.js";
+import { DomainError, AppointmentPendingConflictsError, DoctorAbsenceTooEarlyError } from "../contracts/actor.js";
 import { verifyActorAssertion, type AssertionConfig } from "../infrastructure/security.js";
 import type { CorePrismaClient } from "../infrastructure/databases.js";
 import { createProfileRouter } from "./profile-router.js";
@@ -117,6 +117,7 @@ export function createEdaApp(core: CorePrismaClient, assertion: AssertionConfig,
       const template=typeof _req.route?.path==='string'?_req.baseUrl.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi,'{id}')+_req.route.path.replace(/:([A-Za-z]+)/g,'{$1}'):null;
       if(template&&/^\/[a-zA-Z0-9_/{}/.-]{0,240}$/.test(template))await audit.denied(res.locals.actor,template,_req.method,error instanceof DomainError?error.status:400).catch(()=>console.error(JSON.stringify({event:'vital.audit.persistence_failed'})));
     }
+    if(error instanceof DoctorAbsenceTooEarlyError){res.status(409).json({success:false,code:error.code,message:error.message,data:error.data});return;}
     if(error instanceof AppointmentPendingConflictsError){res.status(409).json({success:false,code:error.code,message:error.message,data:{conflictIds:error.conflictIds}});return;}
     if (error instanceof DomainError) {if(error.status===429||error.status===503||/PENDING/.test(error.code))res.set('Retry-After',error.code==='MESSAGE_RATE_LIMIT'?'60':'5');res.status(error.status).json({ success: false, code: error.code, message: error.message });}
     else if (error instanceof ZodError) res.status(400).json({ success: false, code: "INVALID_INPUT", message: "Invalid request." });

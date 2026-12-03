@@ -127,3 +127,7 @@ rollout. Maya callback admission is retired (410). Existing history is preserved
 refund automation and live activation remain excluded.
 
 See [v6 PDF-only fixes](v6-portal-records.md) for retired features, duplicate-request state, immutable document corrections and the Records media configuration handoff.
+
+## TRACE workflow alignment — 3 December 2026
+
+See [the workflow handoff](integrations/trace/patient-feedback/VITAL_TRACE_Dispute_Workflow_Handoff.md) for the owned reporting-time read, early-submission error contract and source versus paired acceptance evidence.
