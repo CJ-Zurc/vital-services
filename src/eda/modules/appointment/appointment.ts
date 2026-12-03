@@ -15,7 +15,7 @@ import { z } from "zod";
 import { DomainError, AppointmentPendingConflictsError, requireScope, type Actor } from "../../contracts/actor.js";
 import { requestHash } from "../../infrastructure/security.js";
 import { appendSqlOutbox } from "../../infrastructure/outbox.js";
-import { acknowledgementInput, appointmentExpired, rescheduleAllowed, appointmentFactData, dateBlockInput, reasonInput,
+import { acknowledgementInput, requestOrAppointmentExpired, rescheduleAllowed, appointmentFactData, dateBlockInput, reasonInput,
   requireOwner, scheduleInput, slotInterval, versionSchema, effectiveCompletionDeadline, type AppointmentRow, type AppointmentCommand,
   type AppointmentOwners } from "./appointment-contracts.js";
 import { bookingComplaintSchema, emergencyContactSchema, intakeSchema } from "./appointment-intake.js";
@@ -321,7 +321,7 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
         await membership(tx,actor,"doctor");
         const row=await lockAppointment(tx,id);appointmentOwn(actor,row);expected(row,input.expectedVersion);
         await noTransition(tx,row);
-        if(row.consultationType!=="in_person"||row.status!=="pending"||row.sourceAppointmentId||appointmentExpired(row,clock()))fail(409,"APPOINTMENT_APPROVAL_INVALID");
+        if(row.consultationType!=="in_person"||row.status!=="pending"||row.sourceAppointmentId||requestOrAppointmentExpired(row,clock()))fail(409,"APPOINTMENT_APPROVAL_INVALID");
         const intake=(await tx.query('SELECT "chiefComplaint" FROM pre_consultations WHERE "appointmentId"=$1',[id])).rows[0];
         if(!intake?.chiefComplaint?.trim())fail(409,'APPOINTMENT_CHIEF_COMPLAINT_REQUIRED');
         await assertCalendarAvailable(tx,row.doctorId,row.scheduledAt,row.slotEndsAt??row.proposedEndAt??row.scheduledAt,[id]);
@@ -385,11 +385,11 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
     },
     async reject(actor:Actor,id:string,meta:AppointmentCommand,body:unknown){const input=reasonInput.parse(body);return mutate(actor,"reject",id,meta,input,async tx=>{
       await membership(tx,actor,"doctor");const row=await lockAppointment(tx,id);appointmentOwn(actor,row);expected(row,input.expectedVersion);await noTransition(tx,row);
-      if(row.status!=="pending"||appointmentExpired(row,clock()))fail(409,"APPOINTMENT_REJECT_INVALID");await tx.query('UPDATE appointments SET "rejectionReason"=$2 WHERE id=$1',[id,input.reason]);await appointmentTransition(tx,row,"rejected",actor,meta.operationId,actor.correlationId,input.reason);if(row.sourceAppointmentId)await appointmentNotification(tx,row,actor,meta.operationId,"appointment.reschedule_declined",row.patientAuthId,row.sourceAppointmentId);else await appointmentNotification(tx,row,actor,meta.operationId,"appointment_rejected",row.patientAuthId);return{id,version:row.version,status:row.status,operationStatus:"completed"};});},
+      if(row.status!=="pending"||requestOrAppointmentExpired(row,clock()))fail(409,"APPOINTMENT_REJECT_INVALID");await tx.query('UPDATE appointments SET "rejectionReason"=$2 WHERE id=$1',[id,input.reason]);await appointmentTransition(tx,row,"rejected",actor,meta.operationId,actor.correlationId,input.reason);if(row.sourceAppointmentId)await appointmentNotification(tx,row,actor,meta.operationId,"appointment.reschedule_declined",row.patientAuthId,row.sourceAppointmentId);else await appointmentNotification(tx,row,actor,meta.operationId,"appointment_rejected",row.patientAuthId);return{id,version:row.version,status:row.status,operationStatus:"completed"};});},
     async propose(actor:Actor,id:string,meta:AppointmentCommand,body:unknown){const input=(actor.role==="patient"?patientProposalInput:proposalInput).parse(body);return mutate(actor,"reschedule",id,meta,input,async tx=>{
       const row=await lockAppointment(tx,id);appointmentOwn(actor,row);expected(row,input.expectedVersion);await noTransition(tx,row);await noProposal(tx,row);
       const grant=actor.role==='patient'?await disputeRescheduleGrant(tx,row):null;
-      if(!grant&&(!["approved","confirmed"].includes(row.status)||appointmentExpired(row,clock())))fail(409,"RESCHEDULE_INVALID");if(!grant&&!rescheduleAllowed(row,actor.role as "patient"|"doctor"))fail(409,"RESCHEDULE_LIMIT_REACHED");
+      if(!grant&&(!["approved","confirmed"].includes(row.status)||requestOrAppointmentExpired(row,clock())))fail(409,"RESCHEDULE_INVALID");if(!grant&&!rescheduleAllowed(row,actor.role as "patient"|"doctor"))fail(409,"RESCHEDULE_LIMIT_REACHED");
       const scheduleSlotId="scheduleSlotId" in input?input.scheduleSlotId:null;
       const range="scheduleSlotId" in input?await publishedSlot(tx,input.scheduleSlotId,row.doctorId,row.consultationType):slotInterval(input.slotDate,input.startTime,input.endTime);if(range.startsAt.getTime()<=clock())fail(400,"SLOT_IN_PAST");await assertCalendarAvailable(tx,row.doctorId,range.startsAt,range.endsAt,[row.id]);
       const next=randomUUID();await tx.query(`INSERT INTO appointments (id,"patientId","doctorId","sourceAppointmentId","consultationType",status,"scheduledAt","proposedEndAt","billingLineageId","associationVersion","patientRescheduleCount","doctorRescheduleCount","scheduleSlotId","createdAt","updatedAt")
@@ -401,7 +401,7 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
       const row=await lockAppointment(tx,id);appointmentOwn(actor,row);expected(row,input.expectedVersion);await noTransition(tx,row);
       if(!row.sourceAppointmentId||row.status!=="pending_patient_confirmation"||actor.role!=="patient")fail(409,"RESCHEDULE_DECLINE_INVALID");await appointmentTransition(tx,row,"rejected",actor,meta.operationId,actor.correlationId,input.reason);await appointmentNotification(tx,row,actor,meta.operationId,"appointment.reschedule_declined",row.doctorAuthId,row.sourceAppointmentId);return{id,version:row.version,status:row.status,operationStatus:"completed"};});},
     async cancel(actor:Actor,id:string,meta:AppointmentCommand,body:unknown){const input=reasonInput.parse(body);return mutate(actor,"cancel",id,meta,input,async tx=>{
-      const row=await lockAppointment(tx,id);appointmentOwn(actor,row);expected(row,input.expectedVersion);if(appointmentExpired(row,clock()))fail(409,"APPOINTMENT_EXPIRED");await applyCancellation(tx,row,actor,meta.operationId,input.reason);return{id,version:row.version,status:row.status,operationStatus:row.consultationType==="in_person"?"completed":"processing"};});},
+      const row=await lockAppointment(tx,id);appointmentOwn(actor,row);expected(row,input.expectedVersion);if(requestOrAppointmentExpired(row,clock()))fail(409,"APPOINTMENT_EXPIRED");await applyCancellation(tx,row,actor,meta.operationId,input.reason);return{id,version:row.version,status:row.status,operationStatus:row.consultationType==="in_person"?"completed":"processing"};});},
     async prepareWorkflow(actor:Actor,meta:AppointmentCommand,body:unknown){const input=preparedInput.parse(rejectGeneratedSelection(body));
       const selection:VideoSelection=videoSelection.parse({...(input.meetingProvider?{meetingProvider:input.meetingProvider}:{}),...(input.meetingUrl?{meetingUrl:input.meetingUrl}:{})});
       const selectedHash=selectionHash(selection);
@@ -449,7 +449,7 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
       }else{
         if(input.consultationType||input.slotDate||input.startTime||input.endTime)fail(400,"APPOINTMENT_WORKFLOW_FIELDS_INVALID");
         if(row.sourceAppointmentId)fail(409,"RESCHEDULE_SAGA_REQUIRED");
-        if(row.status!=="pending"||appointmentExpired(row,clock()))fail(409,"APPOINTMENT_APPROVAL_INVALID");
+        if(row.status!=="pending"||requestOrAppointmentExpired(row,clock()))fail(409,"APPOINTMENT_APPROVAL_INVALID");
         await assertCalendarAvailable(tx,row.doctorId,row.scheduledAt,row.slotEndsAt??row.proposedEndAt??row.scheduledAt,[row.id]);
         if(!input.confirmConflicts){
           const conflicts=(await tx.query<{id:string}>(`SELECT a.id FROM appointments a LEFT JOIN schedules s ON s.id=a."scheduleSlotId"
@@ -508,7 +508,7 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
         if(workflow.videoProcessingState!=='prepared'||!workflow.videoReceipt)fail(409,'APPOINTMENT_VIDEO_PREPARATION_PENDING');
         const target=workflow.targetAppointmentId&&workflow.targetAppointmentId!==row.id?await readAppointment(tx,workflow.targetAppointmentId,true):row;
         await requireOwner(owners.video,'video').validate(target);
-        appointmentOwn(actor,target);if(target.status!=="pending"||appointmentExpired(target,clock()))fail(409,"APPOINTMENT_APPROVAL_INVALID");
+        appointmentOwn(actor,target);if(target.status!=="pending"||requestOrAppointmentExpired(target,clock()))fail(409,"APPOINTMENT_APPROVAL_INVALID");
         if(workflow.externalStartedAt)fail(409,"APPOINTMENT_EHR_OUTCOME_UNKNOWN");await tx.query('UPDATE appointment_workflows SET "externalStartedAt"=$2,"updatedAt"=NOW() WHERE id=$1::uuid',[id,new Date(clock())]);return{workflowId:id,operationStatus:"completed"};});},
     async commitWorkflow(actor:Actor,id:string,meta:AppointmentCommand,body:unknown){const input=commitInput.parse(body);
       requireScope(actor,"appointments.workflow.commit",id);await membership(pool,actor,"doctor");
@@ -529,7 +529,7 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
       const original=await lockAppointment(tx,workflow.appointmentId);appointmentOwn(actor,original);expected(original,workflow.expectedVersion);await noTransition(tx,original);
       const row=workflow.targetAppointmentId&&workflow.targetAppointmentId!==original.id?await readAppointment(tx,workflow.targetAppointmentId,true):original;
       if(workflow.kind==='follow-up'&&(original.status!=='completed'||(row as AppointmentRow&{followUpOfAppointmentId:string}).followUpOfAppointmentId!==original.id))fail(409,"FOLLOW_UP_SOURCE_INVALID");
-      const records=requireOwner(owners.records,"records");requireOwner(owners.video,"video");if(row.status!=="pending"||appointmentExpired(row,clock()))fail(409,"APPOINTMENT_APPROVAL_INVALID");
+      const records=requireOwner(owners.records,"records");requireOwner(owners.video,"video");if(row.status!=="pending"||requestOrAppointmentExpired(row,clock()))fail(409,"APPOINTMENT_APPROVAL_INVALID");
       const patient=(await tx.query('SELECT "ehrPatientId" FROM vital_patients WHERE "userId"=$1',[row.patientId])).rows[0];
       if(patient?.ehrPatientId!==input.receipt.ehrPatientId||input.receipt.externalSystemRef!=="vital:appointment:"+row.id||input.receipt.requestHash!==workflow.inputHash)fail(409,"EHR_RECEIPT_BINDING_INVALID");
       await assertCalendarAvailable(tx,row.doctorId,row.scheduledAt,row.slotEndsAt??row.proposedEndAt??row.scheduledAt,[row.id]);await records.apply(tx,row,"approve",{operationId:meta.operationId,beforeState:row.status,afterState:"approved",effectiveAt:new Date(clock())});
@@ -583,7 +583,7 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
       return{id,version:row.version,status:row.status,operationStatus:"completed"};});},
     async confirmPayment(tx:PoolClient,evidence:{appointmentId:string;paymentId:string;paymentVersion:number;billingLineageId:string;associationVersion:number;reviewRequired:boolean;status:string;correlationId:string;eventId:string}){
       const row=await lockAppointment(tx,evidence.appointmentId);if(row.billingLineageId!==evidence.billingLineageId||row.associationVersion!==evidence.associationVersion)fail(409,"PAYMENT_ASSOCIATION_CHANGED");
-      if(evidence.status!=="paid"||evidence.reviewRequired||!["approved","pending_payment_verification"].includes(row.status)||appointmentExpired(row,clock()))return;
+      if(evidence.status!=="paid"||evidence.reviewRequired||!["approved","pending_payment_verification"].includes(row.status)||requestOrAppointmentExpired(row,clock()))return;
       await requireOwner(owners.video,'video').validate(row);
       await noTransition(tx,row);await noProposal(tx,row);const records=requireOwner(owners.records,"records");await records.apply(tx,row,"confirm",{
         operationId:evidence.eventId,beforeState:row.status,afterState:"confirmed",effectiveAt:new Date(clock()),

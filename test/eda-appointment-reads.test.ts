@@ -146,7 +146,7 @@ test('appointment slots preserve overnight expiry competing requests and public 
   const row={id:randomUUID(),version:1,slotDate:'2026-10-15',startTime:'23:00:00',endTime:'01:00:00',isPublished:true,consultationType:'both',
     appointments:[{id:randomUUID(),status:'pending',consultationType:'virtual',patientId:randomUUID()}]};
   const slot=serializeReadSlot(row,Date.parse('2026-10-15T16:30:00Z'));
-  assert.equal(slot.endsNextDay,true);assert.equal(slot.isExpired,false);assert.equal(slot.isSelectable,true);assert.equal(slot.hasPendingRequest,true);
+  assert.equal(slot.endsNextDay,true);assert.equal(slot.isExpired,true);assert.equal(slot.isSelectable,false);assert.equal(slot.hasPendingRequest,true);
   const publicSlot=serializeReadSlot(row,Date.parse('2026-10-15T17:00:00Z'),true);
   assert.equal(publicSlot.isExpired,true);assert.deepEqual(publicSlot.pendingAppointments,[]);
   row.appointments[0]!.status='confirmed';assert.equal(serializeReadSlot(row,0).isSelectable,false);
