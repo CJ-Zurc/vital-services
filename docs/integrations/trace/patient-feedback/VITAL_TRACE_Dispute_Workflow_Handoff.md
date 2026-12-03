@@ -6,7 +6,7 @@ This handoff covers the patient-facing dispute timeline, the Step 4 completion e
 
 | TRACE admin decision | VITAL timeline | TRACE action |
 | --- | --- | --- |
-| Approve the intake | Mark Step 2 **Ticket Acknowledged** and advance immediately to Step 3 **Dispute in Progress**. | Create the ticket and enter investigation as part of the same approval action. |
+| Approve the intake | Mark Step 2 **Ticket Acknowledged** and advance immediately to Step 3 **Dispute in Process**. | Create the ticket and enter investigation as part of the same approval action. |
 | Reject the intake | Show **Ticket Rejected** at Step 2 and show the admin’s rejection reason. | Record the rejection and send `stage: 2`, `intake_status: "rejected"`, and `rejection_reason`. |
 
 TRACE's reviewed branch at `d1c8d45` creates the ticket and publishes `stage: 3`, `intake_status: "in_process"` in the approval transaction. VITAL marks Step 2 as acknowledged when it applies that snapshot, including when it is the first update after Step 1. An older sender can still publish Stage 2 approval before its first staff update; render it as **Ticket Acknowledged** and wait for the explicit Stage 3 event. [Current intake and ticket workflow](VITAL_TRACE_Implementation_Changes_and_Verification.md#changes-by-owner)
@@ -60,7 +60,7 @@ TRACE replies with `success: true` and `data` containing the `operation_id` and 
 
 | Patient action | TRACE ticket and case | VITAL result |
 | --- | --- | --- |
-| `reject` | Move the ticket from Completed to Open (`Ticket.status = "Active"`, employee ticket status `OPEN`). Record the patient’s reason on the ticket timeline, clear the active proposal and countdown, and publish `stage: 3`, `intake_status: "in_process"`, `resolution_method: null`. | Return to **Dispute in Progress** under the appointment review hold. A new admin proposal gets a new decision ID and a fresh 72-hour window. |
+| `reject` | Move the ticket from Completed to Open (`Ticket.status = "Active"`, employee ticket status `OPEN`). Record the patient’s reason on the ticket timeline, clear the active proposal and countdown, and publish `stage: 3`, `intake_status: "in_process"`, `resolution_method: null`. | Return to **Dispute in Process** under the appointment review hold. A new admin proposal gets a new decision ID and a fresh 72-hour window. |
 | `acknowledge` | Mark the ticket `Resolved` and publish `stage: 5`, `intake_status: "resolved"`, `resolution_method: "patient_acknowledged"`. | Show **Acknowledged** and apply the accepted appointment outcome. |
 
 ## 6. TRACE capability and acceptance checks
