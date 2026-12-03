@@ -264,3 +264,8 @@ Verification: Web full suite 388/388 passed; Services full suite 576 passed, 1 A
 ### PR repair verification — 2026-12-03
 
 Services: 579 passed, six integration checks skipped; build/lint passed. Web: 388 passed, lint zero errors (67 warnings), webpack production build passed. Nine paired route-contract tests and eight mocked browser journeys passed. Default Turbopack failed locally starting a Windows child process. PostgreSQL isolated execution and deployed acceptance remain pending. No migrations or server writes occurred.
+
+
+## QA retest update — 2026-12-03
+
+Source fixes on `fix/vital/qa-records-messaging-dashboard`: participant/admin No-Show Messaging DTOs, same-origin patient file delivery, published-hash validation for final artifacts, and responsive doctor Dashboard. See [implementation status](qa-records-messaging-dashboard.md). These changes are not deployed. QA confirms MEET-06 works. DOC-06 remains open until a corrected prescription is demonstrably issued; safe validation-field feedback and locked-access guidance replace unhelpful errors for those paths. Do not mark file-related cases resolved until deployed owner-session verification.
