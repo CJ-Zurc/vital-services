@@ -293,7 +293,7 @@ const reviewedHashes = Object.freeze({
   'lib/eda/profile-registration.ts': '07ca27c21521d8a57ea3937d1081688e5719d82be92ab678d2d5b0afccde69f3',
   'lib/eda/profile.ts': '675dcb211b0e8c66e1198719ee86d57d467ec3d8eb5168dcc3bfb40b8e59a398',
   'lib/eda/public-registration.ts': '7edf5c637ab3916e182693b9fd7b02e4173c61b775a36fb62bd5524e3d64ce6b',
-  'lib/eda/records-bff.ts': '9ed83822e7205cb9750757f73b64835b6addd4c2e8fa6fec23c8e3dce2f88fb3',
+  'lib/eda/records-bff.ts': '087f677329aa03b942423da8f2004afdbd1d75f777512c21bf7839204057e863',
   'lib/eda/records-composition.ts': 'd6d1fbd8c967eabea562ed1288a3023478043c426be99bfacdddec9259005aee',
   'lib/eda/records-dto.ts': 'a3bb99ac73bd619682d4bb127bef7af8cea1f1c5fb3480761cfad9c36394d060',
   'lib/eda/records-pages.ts': '97ad756447f5c71df7997cf1686629590f84c786ebe2e333fe1ced0d792c4cf5',

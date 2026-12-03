@@ -22,6 +22,9 @@ export function slotInterval(day: string, start: string, end: string) {
 export function appointmentExpired(row: { scheduledAt: Date; proposedEndAt?: Date | null; slotEndsAt?: Date | null }, now: number) {
   return (row.slotEndsAt ?? row.proposedEndAt ?? row.scheduledAt).getTime() <= now;
 }
+export function requestOrAppointmentExpired(row:{status?:string;scheduledAt:Date;proposedEndAt?:Date|null;slotEndsAt?:Date|null},now:number){
+ return ['pending','pending_patient_confirmation'].includes(row.status??'')?row.scheduledAt.getTime()<=now:appointmentExpired(row,now);
+}
 export function effectiveCompletionDeadline(row:{scheduledAt:Date;proposedEndAt:Date|null;completionDeadlineAt:Date|null}) {
   return row.completionDeadlineAt??new Date((row.proposedEndAt??row.scheduledAt).getTime()+172_800_000);
 }

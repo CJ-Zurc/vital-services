@@ -4,7 +4,7 @@ import type { PaymentModule } from "../../http/payment-router.js";
 import { DomainError } from "../../contracts/actor.js";
 import { appendSqlOutbox } from "../../infrastructure/outbox.js";
 import { requestHash } from "../../infrastructure/security.js";
-import { appointmentExpired, appointmentFactData, effectiveCompletionDeadline, type AppointmentOwners } from "./appointment-contracts.js";
+import { requestOrAppointmentExpired, appointmentFactData, effectiveCompletionDeadline, type AppointmentOwners } from "./appointment-contracts.js";
 import { appointmentTransition, lockAppointment, resolveOpenProposals } from "./appointment.js";
 
 export function completionDue(row:{scheduledAt:Date;proposedEndAt:Date|null;slotEndsAt:Date|null;completionDeadlineAt:Date|null;consultationType?:string},now:number){
@@ -39,7 +39,7 @@ export function createAppointmentMaintenance(core:Pool,owners:AppointmentOwners,
           await tx.query('UPDATE appointments SET "recordsBlockCode"=$2 WHERE id=$1',[row.id,error.code]);await tx.query("COMMIT");continue;}throw error;}
         await tx.query('UPDATE appointments SET "completedAt"=$2,"autoCompletedAt"=$2,"paperworkLockedAt"=COALESCE("paperworkLockedAt",$2) WHERE id=$1',[row.id,new Date(clock())]);
         const receipt=await appointmentTransition(tx,row,'completed',null,operationId,operationId);logId=receipt.logId;committedAt=receipt.changedAt;kind='complete';if(owners.ehrLifecycle)await owners.ehrLifecycle.enqueue(tx,row);
-      }else if(['pending','approved','confirmed','pending_patient_confirmation'].includes(row.status)&&appointmentExpired(row,clock())){
+      }else if(['pending','approved','confirmed','pending_patient_confirmation'].includes(row.status)&&requestOrAppointmentExpired(row,clock())){
         await owners.records.apply(tx,row,"expire",{operationId,beforeState:row.status,afterState:row.sourceAppointmentId?'rejected':row.status,effectiveAt:new Date(clock())});committedAt=new Date(clock());logId=randomUUID();kind='expire';
         const prior=row.status;
         const terminal=row.sourceAppointmentId?'rejected':row.status;

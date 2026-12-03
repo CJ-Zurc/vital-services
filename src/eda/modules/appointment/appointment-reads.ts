@@ -37,7 +37,7 @@ export function serializeReadSlot(row:SlotRow, now=Date.now(), publicView=false)
   const appointments=row.appointments??[];
   const bookings=appointments.filter(a=>['approved','confirmed'].includes(a.status));
   const pending=appointments.filter(a=>a.status==='pending');
-  const isExpired=slotInterval(slotDate,startTime,endTime).endsAt.getTime()<=now;
+  const isExpired=slotInterval(slotDate,startTime,endTime).startsAt.getTime()<=now;
   const item=(a:SlotBooking)=>({id:a.id,status:a.status,consultationType:a.consultationType,patientId:null});
   const booked=(row.bookedCount??bookings.length)>0,hasPending=(row.pendingCount??pending.length)>0;
   return {id:row.id,version:row.version,slotDate,startTime,endTime,endsNextDay:endTime<=startTime,consultationType:row.consultationType,

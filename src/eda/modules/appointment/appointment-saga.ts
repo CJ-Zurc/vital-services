@@ -6,7 +6,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { DomainError, requireScope, type Actor } from "../../contracts/actor.js";
 import { appointmentCommand, appointmentOwn, appointmentTransition, assertCalendarAvailable, calendarLock, lockAppointment, membership, readAppointment } from "./appointment.js";
-import { appointmentExpired,appointmentFactData,rescheduleAllowed, requireOwner, versionSchema, type AppointmentCommand, type AppointmentOwners, type ParticipantReceipt,type AppointmentRow } from "./appointment-contracts.js";
+import { requestOrAppointmentExpired,appointmentFactData,rescheduleAllowed, requireOwner, versionSchema, type AppointmentCommand, type AppointmentOwners, type ParticipantReceipt,type AppointmentRow } from "./appointment-contracts.js";
 import { appendSqlOutbox } from "../../infrastructure/outbox.js";
 
 const acceptInput=z.object({expectedVersion:versionSchema,expectedSourceVersion:versionSchema}).strict();
@@ -74,7 +74,7 @@ export function createAppointmentSaga(pool:Pool,owners:AppointmentOwners,clock=D
           const source=await readAppointment(tx,current.sourceAppointmentId,true);const next=await readAppointment(tx,current.replacementAppointmentId,true);
           const grant=await disputeRescheduleGrant(tx,source,next);
           if(source.version!==current.expectedSourceVersion||next.version!==current.expectedReplacementVersion||(!grant&&!['approved','confirmed'].includes(source.status))
-            ||!['pending','pending_patient_confirmation'].includes(next.status)||(!grant&&appointmentExpired(source,clock()))||appointmentExpired(next,clock())||current.deadlineAt.getTime()<=clock())fail("SAGA_PREPARATION_STALE");
+            ||!['pending','pending_patient_confirmation'].includes(next.status)||(!grant&&requestOrAppointmentExpired(source,clock()))||requestOrAppointmentExpired(next,clock())||current.deadlineAt.getTime()<=clock())fail("SAGA_PREPARATION_STALE");
           for(const name of Object.keys(required)){const receipt=current.prepareReceipts?.[name];if(!receipt)fail("SAGA_RECEIPT_REQUIRED");validReceipt(receipt,current,name);}
           const reservation=(await tx.query('SELECT * FROM slot_reservations WHERE id=$1 AND status=\'reserved\' FOR UPDATE',[current.reservationId])).rows[0];
           if(!reservation||reservation.leaseUntil.getTime()<=clock())fail("SAGA_RESERVATION_LOST");
@@ -125,7 +125,7 @@ export function createAppointmentSaga(pool:Pool,owners:AppointmentOwners,clock=D
       const response=await appointmentCommand(pool,actor,"accept-reschedule",proposalId,meta,input,async tx=>{
         await membership(tx,actor);const proposal=await lockAppointment(tx,proposalId);appointmentOwn(actor,proposal);
         if(!proposal.sourceAppointmentId||proposal.version!==input.expectedVersion||!(actor.role==='patient'&&proposal.status==='pending_patient_confirmation'||actor.role==='doctor'&&proposal.status==='pending'))fail("RESCHEDULE_ACCEPT_INVALID");
-        const source=await readAppointment(tx,proposal.sourceAppointmentId,true);const grant=await disputeRescheduleGrant(tx,source,proposal);if(source.version!==input.expectedSourceVersion||(!grant&&!['approved','confirmed'].includes(source.status))||(!grant&&appointmentExpired(source,clock()))||appointmentExpired(proposal,clock()))fail("RESCHEDULE_SOURCE_CHANGED");
+        const source=await readAppointment(tx,proposal.sourceAppointmentId,true);const grant=await disputeRescheduleGrant(tx,source,proposal);if(source.version!==input.expectedSourceVersion||(!grant&&!['approved','confirmed'].includes(source.status))||(!grant&&requestOrAppointmentExpired(source,clock()))||requestOrAppointmentExpired(proposal,clock()))fail("RESCHEDULE_SOURCE_CHANGED");
 
         const active=await tx.query(`SELECT id FROM saga_operations WHERE "billingLineageId"=$1 AND status NOT IN ('completed','compensated','cancelled','failed') LIMIT 1`,[source.billingLineageId]);if(active.rows.length)fail("APPOINTMENT_TRANSITION_PENDING");
         await assertCalendarAvailable(tx,source.doctorId,proposal.scheduledAt,proposal.proposedEndAt??proposal.scheduledAt,[source.id,proposal.id]);
