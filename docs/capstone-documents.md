@@ -133,3 +133,32 @@ previously omitted settings required by the scanner-policy verifier; its correct
 default now uses the reviewed daemon policy. Existing mounted files are preserved
 and require administrator review/apply and scanner restart, not a database reset.
 The exact deployed cause remains unconfirmed without container/config access.
+
+
+## Historical visit complaints and prescription corrections
+
+Records snapshot reads include an optional `visitComplaint` projection with `state`
+(`recorded`, `not_recorded`, `unavailable`) and nullable `text`. Services derives it
+only from one saved encounter matching the snapshot EHR patient and case. Empty
+saved complaint lists establish absence; missing, ambiguous or mismatched evidence
+is unavailable. Existing encrypted snapshots are unchanged. Web uses this saved
+projection for read-only patient cards instead of a masked live appointment field.
+Older responses without the projection display unavailable, never an invented empty
+complaint. Live views retain their authorized current complaint source.
+
+The doctor prescription correction selector retrieves the exact document through
+existing authenticated `/api/documents/prescription/[documentId]` reads. Its ID,
+patient, appointment, kind and supersession state must match before any medicine
+lines populate. Loading and failures disable signing; retry does not issue anything.
+Changing an edited draft requires the shared VITAL confirmation modal. New Document
+clears the correction. Catalog-invalid saved medicines remain visible but require
+eligible replacement. The existing signing, correction-reason and server-side
+clinical-window checks remain authoritative: historical reads never reopen issuance.
+
+Verification for this change: Web full suite 399 passed; Services full suite 586
+passed with six opt-in integration skips; paired route review 9/9; focused Web
+Records/prefill regressions 32/32. Both production builds, Web TypeScript and BFF
+ownership checks passed. Three mocked production browser journeys passed at phone
+and desktop widths, including correction submission and closed-episode controls.
+These checks are not deployed EHR/database acceptance. Local Docker was unavailable;
+no migrations, patient data changes, commits, pushes or deployments were performed.

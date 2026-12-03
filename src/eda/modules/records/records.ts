@@ -1,3 +1,4 @@
+import { savedVisitComplaint } from './visit-complaint.js';
 import { episodeEvidence } from './episode-evidence.js';
 import { hasLiveAppointmentAccess,requireLiveAppointmentAccess } from '../appointment/appointment-access.js';
 import { signingSnapshot } from "./signing.js";
@@ -135,7 +136,7 @@ export function createRecordsModule(pool:Pool,config:RecordsConfig,clock=Date.no
         await audit(tx,actor,snapshotId,1,meta.operationId,"snapshot_captured");return{snapshotId,appointmentId:row.id,operationStatus:"completed"};
       });},
     async snapshot(actor:Actor,id:string){const member=await owningRead(actor,"snapshot.read",id);
-      const s=(await pool.query<{id:string;patientId:string;doctorId:string;appointmentId:string;ehrCaseId:string|null;protectedPayload:unknown;capturedAt:Date}>(`SELECT s.* FROM records_snapshots s JOIN records_episode_grants g ON g."appointmentId"=s."appointmentId"
+      const s=(await pool.query<{id:string;patientId:string;doctorId:string;appointmentId:string;ehrCaseId:string|null;ehrPatientId:string|null;protectedPayload:unknown;capturedAt:Date}>(`SELECT s.* FROM records_snapshots s JOIN records_episode_grants g ON g."appointmentId"=s."appointmentId"
         WHERE s.id=$1::uuid AND s.id=COALESCE(g."frozenSnapshotId",g."snapshotId")`,[id])).rows[0];
       if(!s||(actor.role==="patient"?member.userId!==s.patientId:actor.role!=="doctor"||member.userId!==s.doctorId))recordsDenied(403,"RECORDS_SNAPSHOT_ACCESS_DENIED");
       await medicalConsent(pool,s.patientId,s.appointmentId);
@@ -148,7 +149,7 @@ export function createRecordsModule(pool:Pool,config:RecordsConfig,clock=Date.no
         payload.documents=Array.isArray(payload.documents)?payload.documents.filter((d:unknown)=>d&&typeof d==='object'&&approvedDocs.some(r=>r.id===(d as {id?:unknown}).id)):[];
         payload.files=[];
       }
-      return{snapshotId:s.id,appointmentId:s.appointmentId,capturedAt:s.capturedAt.toISOString(),payload};
+      return{snapshotId:s.id,appointmentId:s.appointmentId,capturedAt:s.capturedAt.toISOString(),visitComplaint:savedVisitComplaint(payload.ehr,s.ehrCaseId,s.ehrPatientId),payload};
     },
     async prepareDocument(actor:Actor,meta:AppointmentCommand,body:unknown){const input=documentPrepare.parse(body);const data=input.kind==="prescription"?prescriptionData.parse(input.data):certificateData.parse(input.data);
       return mutate(actor,"document.prepare",input.appointmentId??input.patientId??input.patientAuthId!,meta,{...input,data},async tx=>{
