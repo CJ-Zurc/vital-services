@@ -13,6 +13,10 @@ const methods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIO
 const hash = text => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
 // A review snapshot, not a parity certificate. Changes require a fresh source review.
 const reviewedHashes = Object.freeze({
+  'tests/symptom-report-bff.test.ts': 'ffb2548eefb492428dd6e6abef44538c61f4fc50635aa061bd5586afe07dfa19',
+  'lib/symptom-report.ts': '215d73c8884a12e1ec2586c8e8aa65c349cd64fea8d87d09571d08afcfe6db1e',
+  'app/api/admin/analytics/symptoms/export/route.ts': 'c53e21d27c98cd9d53b644de4024e67069999b653540ee7138d1ab76ba0baa56',
+  'app/api/admin/analytics/symptoms/route.ts': '603574f8aa1bc219ae1b5eebaaba8dfb1a3bfe79eb95bb7fc2213d93889b87a4',
   'tests/patient-record-status.test.ts': 'a1f2857497d9267c45b9bad15cc3cb155dd210c02f1b3e675a05106bb1aa29f9',
   'components/ui/PatientRecordStatus.tsx': '0a943a759e818f903162bc3ed6e10956bc19df974b274df7c1f766da59b0b0e8',
   'lib/patient-record-status.ts': 'ce610ef698140018be72001ca4efca0091652c71fbd399480391a395e74d8733',
@@ -60,8 +64,8 @@ const reviewedHashes = Object.freeze({
   'lib/eda/audit-bff.ts': 'c619eb562a710bb09ceb182f96987ba71754ade13b47ae712f44894fbc463463',
   'app/api/admin/audit-logs/export/route.ts': 'a5e810c29912b92829c124dc619f9bfa382f41043131cba8afa09f98f8459a49',
   'app/api/admin/audit-logs/route.ts': '60c155976ad3e852c31dddadea4a2ea76f5060c1839076f1e2277bf442cef74e',
-  'lib/eda/intelligence-bff.ts': '8e6bf8d2f744eec0d3dd9b800efa9b65e84b3e6a5c790b72d142bc6a59ef2037',
-  'lib/eda/intelligence-paths.ts': 'd4c2fb2fe0176d841e24b25be57fc25ae6e9169684e184201dd7a7f3e76334fb',
+  'lib/eda/intelligence-bff.ts': '27c5ecca89b01b12b4f832ecc31c061946915a1ce73448cb2e0f964f503bf248',
+  'lib/eda/intelligence-paths.ts': '39768456924e92afac07ca8481407b29088c7489d0f9c7a07d5905c53ea56a40',
   'tests/intelligence-paths.test.ts': 'ef9802b3d1408623832841b706e1e8a4ed0e9693682827e5a99a6aaef1fb6a4e',
   'tests/intelligence-departments.test.ts': 'ff4912c60f6ef9fc1169be3183dffefd643d1bc3b0e956040cb0fcff1000b462',
   'app/api/admin/ai/sandbox/analyze/route.ts': '693fc030699cace12bc77db386e8776bdc48c8e7fa87d0cd8db536578fb36abf',
@@ -251,7 +255,7 @@ const reviewedHashes = Object.freeze({
   'lib/document-records.ts': 'ff94579da0c31e404de591f0648b509129b519a1cd47a05c87a727d520c28e2a',
   'lib/e2e-test-support.ts': 'b88ec8a7e3f6f5e9c7ac42219c116a9fb9e722b3c6515fc80e5dee1f49fa09d9',
   'lib/eda/appointment-bff.ts': '1d02a850ba1831d9aa307016d74b971e8ff4bdb85258f54d234207f3fb50735b',
-  'lib/eda/appointment-compatibility.ts': 'a82e5f71bebc8abc28e59fa7d56a53955c64eb3872ff7d7ed4ef7f0a2dcc5fdb',
+  'lib/eda/appointment-compatibility.ts': '43cf8b3fcd7c9cf30c8743f3dd832082e8402a4ef029deb6e70316758d03d83b',
   'lib/eda/appointment-extras-bff.ts': '273b95acec463155adf255144a1a4bbb78f805e4ce368d26d2fe6d4a2f0ac5ab',
   'lib/eda/appointment-paths.ts': 'cb578c76859b8d28733be1af721930c460a84f309348cd8ea9ae6f8a46522282',
   'lib/eda/appointment-read-bff.ts': '409f1a66d68ed9a70f93be1074f81c8e943c01292b9fda09a9671c1ede8f8a49',
@@ -271,7 +275,7 @@ const reviewedHashes = Object.freeze({
   'lib/eda/messaging.ts': '7c1ab289d88e0548965842dee4681b18eb6811afa30e3a5805e826fcddb3c722',
   'app/api/webhooks/paymongo/route.ts': '5fafa793573492d260e044bd08538aa6319b0a14c99ab97ef88f6876af62e6df',
   'tests/paymongo-webhook.test.ts': '34a99551283f302c713ba57ab2b16ddda5d0b82011a4496e854950e7a5d2cb7a',
-  'lib/eda/mode-policy.ts': '7ef60f3c1c7391670fd3ca44df32a0196c97083d7866bc1a6de003e638762513',
+  'lib/eda/mode-policy.ts': '0303d7fd50c309b236220bb14db8b47fdcc5e2c383c24fc78c916c2e932ad0b3',
   'lib/eda/patient-onboarding.ts': 'bf14670643dc52a6693e4bb8ea452b247b43834246196f28554d9686673e092d',
   'lib/eda/patient-record-notice.ts': '966b336c56669936b94c6470a6598802335f0509f562e2373142f841a97db35c',
   'lib/eda/patient-workflow.ts': '81de5bf45249c1d71da5f7df9fda58866fcbd3a998cc5ca50e4b01b277533f4b',
@@ -451,7 +455,7 @@ const families = {
     request:'Current VITAL admin membership, fixed system=vital, safe exact filters; export same-origin POST with explicit hospital dates, at most31 days and10000 events',
     response:'Safe metadata-only cursor page or complete formula-protected UTF8 CSV; typed actor name/email enrichment on selected admin pages only; exports remain metadata-only with no raw details or partial exports',
     statuses:[200,400,401,403,409,413,502,503,504],deps:['Gateway session','Core Profile administrator marker','Core durable audit intents','BGH Audit business list'],flags:['VITAL_EDA_ENABLED']},
-  intelligence: {owner:'Services Intelligence',entry:'lib/eda/intelligence-bff.ts',dispatch:'targetIntelligence',files:['lib/eda/intelligence-paths.ts'],tests:['intelligence-paths.test.ts','intelligence-departments.test.ts'],request:'Role-bound, same-origin, bounded draft/confirmation; assigned-doctor brief endpoints retired410; Gateway session deadline and private signed actor; sandbox synthetic cases only',response:'Session-bound draft, concepts, analysis job202 or interval-aware symptom reporting and cohort-local pattern aggregates; label writes retired410; no diagnostic inference',statuses:[200,202,400,401,403,409,410,503],deps:['Core Intelligence','private NLP','Gateway session status'],flags:['VITAL_AI_ENABLED','VITAL_AI_PATIENT_ENABLED or VITAL_AI_SANDBOX_ENABLED; brief actions independent of AI flags']},
+  intelligence: {owner:'Services Intelligence',entry:'lib/eda/intelligence-bff.ts',dispatch:'targetIntelligence',files:['lib/eda/intelligence-paths.ts','lib/symptom-report.ts'],tests:['intelligence-paths.test.ts','intelligence-departments.test.ts','symptom-report-bff.test.ts'],request:'Role-bound, same-origin, bounded draft/confirmation with pinned run identity; admin aggregate symptom and CSV reads; assigned-doctor brief endpoints retired410; Gateway session deadline and private signed actor; sandbox synthetic cases only',response:'Session-bound draft, concepts, analysis job202 or interval-aware symptom reporting and cohort-local pattern aggregates; label writes retired410; no diagnostic inference',statuses:[200,202,400,401,403,409,410,503],deps:['Core Intelligence','private NLP','Gateway session status'],flags:['VITAL_AI_ENABLED','VITAL_AI_PATIENT_ENABLED or VITAL_AI_SANDBOX_ENABLED; brief actions independent of AI flags']},
   intakeConfig: {owner:'Web authenticated capability projection',entry:'lib/auth.ts',dispatch:'requireBffSession',files:[],tests:['intelligence-paths.test.ts'],request:'Passive resolved session GET; no draft data',response:'enabled boolean for patient normalization; no-store',statuses:[200,401],deps:['Gateway session'],flags:['VITAL_EDA_ENABLED']},
 
   revisions: { owner:'Services Appointment',entry:'lib/eda/appointment-revisions-bff.ts',dispatch:'targetAppointmentRevision',
@@ -585,6 +589,8 @@ function add(family, declarations) {
 add('audit', `GET /api/admin/audit-logs
 POST /api/admin/audit-logs/export`);
 add('intelligence', `
+GET /api/admin/analytics/symptoms
+GET /api/admin/analytics/symptoms/export
 GET,POST,PATCH,DELETE /api/patient/intakes
 GET /api/patient/intakes/catalog
 GET /api/patient/intakes/status

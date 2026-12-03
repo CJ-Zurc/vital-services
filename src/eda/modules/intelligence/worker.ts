@@ -49,13 +49,22 @@ export function intelligenceWorker(pool:Pool,environment:NodeJS.ProcessEnv=proce
         }else{
           const interactive=job.kind==='interactive';
           const row=(await pool.query(interactive?'SELECT * FROM ai_intake_drafts WHERE id=$1 AND version=$2 AND "expiresAt">NOW()':'SELECT * FROM ai_submissions WHERE id=$1 AND "intakeVersion"=$2 AND "expiresAt">NOW()',[job.resourceId,job.sourceVersion])).rows[0];
-          if(!row||interactive&&Date.now()-new Date(job.createdAt).getTime()>60000){await pool.query('UPDATE ai_jobs SET status=\'stale\',"completedAt"=NOW() WHERE id=$1 AND "leaseOwner"=$2',[job.id,owner]);return true;}
+          if(!row||interactive&&Date.now()-new Date(job.createdAt).getTime()>60000){if(interactive&&job.analysisRunId)await pool.query("UPDATE ai_analysis_runs SET outcome='unavailable' WHERE id=$1 AND outcome='pending' AND EXISTS(SELECT 1 FROM ai_jobs WHERE id=$2 AND \"leaseOwner\"=$3)",[job.analysisRunId,job.id,owner]);await pool.query('UPDATE ai_jobs SET status=\'stale\',"completedAt"=NOW() WHERE id=$1 AND "leaseOwner"=$2',[job.id,owner]);return true;}
+          if(interactive&&job.analysisRunId&&row.analysisRunId===job.analysisRunId&&(await pool.query('SELECT outcome FROM ai_analysis_runs WHERE id=$1',[job.analysisRunId])).rows[0]?.outcome==='succeeded'){
+            await pool.query('UPDATE ai_jobs SET status=\'completed\',"completedAt"=NOW(),"leaseUntil"=NULL WHERE id=$1 AND "leaseOwner"=$2',[job.id,owner]);return true;
+          }
           const payload=intakePayloadSchema.parse(module.crypto.decrypt(row.payload,row.id));
-          const result=analysisSchema.parse(await runtime('/analyze',{payload,candidates:false,...(interactive&&row.confirmation?{confirmedConcepts:module.crypto.decrypt(row.confirmation,row.id)}:{})}));
+          const result=analysisSchema.parse(await runtime('/analyze',{payload,candidates:false}));
           if(interactive){
             if(!hasCurrentNormalization(result))throw Error('AI_NORMALIZATION_REANALYSIS_REQUIRED');
             if(Date.now()-new Date(job.createdAt).getTime()>60000){await pool.query('UPDATE ai_jobs SET status=\'stale\',"completedAt"=NOW() WHERE id=$1 AND "leaseOwner"=$2',[job.id,owner]);return true;}
-            const updated=await pool.query('UPDATE ai_intake_drafts SET analysis=$3 WHERE id=$1 AND version=$2 AND "expiresAt">NOW() AND EXISTS(SELECT 1 FROM ai_jobs WHERE id=$4 AND "leaseOwner"=$5 AND status=\'running\')',[row.id,job.sourceVersion,JSON.stringify(module.crypto.encrypt(result,row.id)),job.id,owner]);if(!updated.rowCount)throw Error('AI_DRAFT_STALE');
+            const db=await pool.connect();try{await db.query('BEGIN');
+              const current=(await db.query('SELECT id FROM ai_intake_drafts WHERE id=$1 AND version=$2 AND "analysisRunId"=$3 AND "expiresAt">NOW() FOR UPDATE',[row.id,job.sourceVersion,job.analysisRunId])).rows[0];
+              if(!current)throw Error('AI_DRAFT_STALE');
+              const run=await db.query(`UPDATE ai_analysis_runs SET outcome='succeeded',"protectedAnalysis"=$2 WHERE id=$1 AND outcome='pending' AND EXISTS(SELECT 1 FROM ai_jobs WHERE id=$3 AND "leaseOwner"=$4 AND status='running' AND "analysisRunId"=$1)`,[job.analysisRunId,JSON.stringify(module.crypto.encrypt(result,job.analysisRunId)),job.id,owner]);
+              if(!run.rowCount)throw Error('AI_DRAFT_STALE');
+              await db.query('UPDATE ai_intake_drafts SET analysis=$2 WHERE id=$1',[row.id,JSON.stringify(module.crypto.encrypt(result,row.id))]);await db.query('COMMIT');
+            }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
           }else{
             const overrides:Concept[]=(row.concepts??[]).filter((c:Concept)=>c.method==='corrected'||c.method==='selected');
             const ids=new Set(overrides.map(c=>c.id));const concepts:Concept[]=row.concepts!==null&&row.processedHash===null?row.concepts:[...result.concepts.filter(c=>!ids.has(c.id)),...overrides];
@@ -68,6 +77,7 @@ export function intelligenceWorker(pool:Pool,environment:NodeJS.ProcessEnv=proce
           await pool.query('UPDATE ai_jobs SET status=\'pending\',attempts=GREATEST(attempts-1,0),"availableAt"=NOW()+INTERVAL \'5 seconds\',"leaseUntil"=NULL WHERE id=$1 AND "leaseOwner"=$2',[job.id,owner]);return true;
         }
         await pool.query('UPDATE ai_jobs SET status=CASE WHEN attempts>=3 THEN \'failed\' ELSE \'pending\' END,"leaseUntil"=NULL,"availableAt"=NOW()+INTERVAL \'10 seconds\',"errorCode"=\'AI_PROCESSING_UNAVAILABLE\' WHERE id=$1 AND "leaseOwner"=$2',[job.id,owner]);
+        if(job.kind==='interactive'&&job.analysisRunId&&job.attempts>=3)await pool.query(`UPDATE ai_analysis_runs SET outcome='failed' WHERE id=$1 AND outcome='pending' AND EXISTS(SELECT 1 FROM ai_jobs WHERE id=$2 AND "leaseOwner"=$3)`,[job.analysisRunId,job.id,owner]);
         if(job.kind==='submission')await pool.query('UPDATE ai_submissions SET status=CASE WHEN $3>=3 THEN \'failed\' ELSE \'pending\' END WHERE id=$1 AND "intakeVersion"=$2',[job.resourceId,job.sourceVersion,job.attempts]);
       }
       return true;

@@ -57,3 +57,8 @@ refund automation and live activation remain excluded.
 ## TRACE workflow alignment — 3 December 2026
 
 See [the workflow handoff](integrations/trace/patient-feedback/VITAL_TRACE_Dispute_Workflow_Handoff.md) for the owned reporting-time read, early-submission error contract and source versus paired acceptance evidence.
+
+
+## Immutable symptom reporting
+
+See [Symptom Recognition and Patient Corrections](symptom-recognition-corrections.md) for the paired admin reads/CSV, pinned run confirmation, immutable booking evidence, privacy rules and rollout. The existing v2 dashboard and Complaint Patterns remain compatible.

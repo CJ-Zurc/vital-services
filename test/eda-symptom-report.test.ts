@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type {Pool,PoolClient} from 'pg';
+import {randomUUID} from 'node:crypto';
+import {symptomFacts,captureSymptomEvidence} from '../src/eda/modules/intelligence/symptom-evidence.js';
+import {discloseSymptoms,symptomCsv,symptomReport,symptomRange,type RawSymptomReport} from '../src/eda/modules/intelligence/symptom-report.js';
+import {intakeCrypto} from '../src/eda/modules/intelligence/crypto.js';
+import type {Concept} from '../src/eda/modules/intelligence/contracts.js';
+const c:Concept={id:'head',name:'Headache',method:'nlp',assertion:'present',field:'chiefComplaint'};
+const environment={VITAL_AI_ENCRYPTION_KEYS:JSON.stringify({1:Buffer.alloc(32,6).toString('base64')}),VITAL_AI_ACTIVE_KEY_VERSION:'1'};
+const raw=():RawSymptomReport=>({totals:{submissions:20,analyzed:20,failed:0,noMatch:0,comparable:20,corrected:5,legacy:0,pending:0,skipped:0,unavailable:0},series:[{date:'2026-12-01',submissions:20,analyzed:20}],facts:[{id:'head',name:'Headache',action:'recognized',count:20},{id:'head',name:'Headache',action:'change',count:5}],versions:[{model:'test'}]});
+test('symptom evidence separates text recognition from selected concepts and final review differences',()=>{
+ const original=[c,c,{...c,id:'selected',method:'selected' as const},{...c,id:'denied',assertion:'denied' as const}];
+ const unchanged=symptomFacts(original,original);assert.equal(unchanged.recognizedCount,1);assert.equal(unchanged.corrected,false);
+ const final=[{...c,assertion:'denied' as const},{...c,id:'selected',method:'selected' as const},{...c,id:'added',method:'corrected' as const}];
+ assert.deepEqual(symptomFacts(original,final).facts.filter(f=>f.action!=='recognized').map(f=>[f.conceptId,f.action]).sort(),[['added','addition'],['denied','removal'],['head','change']]);
+ assert.equal(symptomFacts([],[]).recognizedCount,0);assert.equal(symptomFacts([{...c,method:'selected'}],null).recognizedCount,0);
+ assert.equal(symptomFacts([c,{...c,assertion:'denied'}],[{...c,assertion:'denied'},c,c]).corrected,false);
+});
+test('symptom disclosure protects complements and trend totals while preserving zero and safe rates',()=>{
+ const good=discloseSymptoms(raw());assert.equal(good.coverage,1);assert.equal(good.correctionRate,.25);assert.equal(good.totals.failed,0);
+ const rare=raw();rare.totals.noMatch=1;rare.facts.push({id:'rare',name:'Rare symptom',action:'recognized',count:1});
+ const result=discloseSymptoms(rare);assert.equal(result.totals.noMatch,null);assert.equal(result.totals.analyzed,null);assert.equal(result.coverage,null);assert.equal(result.series[0].analyzed,null);assert.equal(result.totals.failed,0);assert.equal(result.hiddenCategories,true);assert.equal(result.recognized.some(r=>r.id==='rare'),false);
+ const bucket=raw();bucket.series=[{date:'2026-12-01',submissions:4,analyzed:4},{date:'2026-12-02',submissions:16,analyzed:16}];assert.equal(discloseSymptoms(bucket).totals.submissions,null);
+});
+test('symptom report aggregates on one readonly snapshot and CSV uses the same disclosure',async()=>{
+ const calls:string[]=[];const data=raw();data.facts[0].name='=HYPERLINK("unsafe")';
+ const db={query:async(sql:string)=>{calls.push(sql);return{rows:sql.includes('AS "noMatch"')?[{date:'2026-12-01',...data.totals}]:sql.includes('GREATEST($1::date')?data.series:sql.includes('FROM ai_symptom_facts')?data.facts:sql.includes('SELECT DISTINCT')?[{modelVersions:{model:'test'}}]:[]};},release(){}};
+ const pool={connect:async()=>db} as unknown as Pool;
+ const report=await symptomReport(pool,{from:'2026-12-01',to:'2026-12-01',interval:'weekly',view:'corrections'});
+ assert.equal(report.totals.analyzed,20);assert.ok(calls[0].includes('REPEATABLE READ READ ONLY'));assert.ok(calls.some(s=>s.includes("date_trunc('week'")));assert.equal(calls.at(-1),'COMMIT');
+ const csv=symptomCsv(report);assert.match(csv,/'=HYPERLINK/);assert.match(csv,/Correction rate/);assert.doesNotMatch(csv,/patientId|appointmentId|chiefComplaint/);
+ assert.equal(symptomRange.safeParse({from:'2026-12-03',to:'2026-12-01'}).success,false);
+ assert.equal(symptomRange.safeParse({from:'2025-01-01',to:'2026-12-01'}).success,false);
+});
+test('booking evidence encrypts pinned originals and never substitutes a later analysis',async()=>{
+ const id=randomUUID(),draftId=randomUUID(),runId=randomUUID(),crypto=intakeCrypto(environment),original={concepts:[c],versions:{normalization:'symptom-normalization-v2',model:'original'},candidates:[],flags:[]};
+ const writes:{sql:string;args:unknown[]}[]=[];
+ const db={query:async(sql:string,args:unknown[])=>{writes.push({sql,args});return{rows:sql.startsWith('SELECT')?[{id:runId,protectedAnalysis:crypto.encrypt(original,runId)}]:[],rowCount:1};}} as unknown as PoolClient;
+ await captureSymptomEvidence(db,id,{id:draftId,version:2,confirmedRunId:runId,confirmedOutcome:'succeeded'},[{...c,assertion:'denied'}],environment);
+ const evidence=writes.find(w=>w.sql.startsWith('INSERT INTO ai_symptom_evidence'))!;assert.doesNotMatch(String(evidence.args[1]),/Headache|original/);
+ const saved=crypto.decrypt(JSON.parse(String(evidence.args[1])),id) as {originalAnalysis:unknown;finalReviewedList:Concept[]};assert.deepEqual(saved.originalAnalysis,original);assert.equal(saved.finalReviewedList[0].assertion,'denied');assert.equal(evidence.args[3],true);assert.equal(evidence.args[4],true);
+ writes.length=0;await captureSymptomEvidence(db,id,{id:draftId,version:2,confirmedRunId:runId,confirmedOutcome:'pending'},[],environment);assert.equal(writes.some(w=>w.sql.startsWith('SELECT')),false);assert.equal(writes[0].args[3],false);
+ const missing={query:async()=>({rows:[]})} as unknown as PoolClient;await assert.rejects(captureSymptomEvidence(missing,id,{id:draftId,version:2,confirmedRunId:runId,confirmedOutcome:'succeeded'},[],environment),{code:'AI_ANALYSIS_RUN_CHANGED'});
+});
