@@ -20,6 +20,7 @@ export const patientProfileReceiptSchema = z.object({
   ...binding,
   ehrPatientId: z.string().trim().min(1).max(128),
   ehrRecordOrigin: z.enum(["preexisting", "created_by_vital"]),
+  source: z.literal("linked_ehr_read").optional(),
 }).strict();
 export const doctorProfileReceiptSchema = z.object({
   ...binding,
