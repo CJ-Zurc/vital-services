@@ -60,8 +60,12 @@ export const patientPatchSchema = z.object({
   emergencyContactPhone: emergencyPhone.optional(),
   isOnboardingComplete: z.literal(true).optional(),
   onboarding: patientOnboardingSchema.optional(),
+  useSavedEhrDetails: z.literal(true).optional(),
 }).strict().refine((value) => value.isOnboardingComplete === true
-  ? value.onboarding !== undefined : value.onboarding === undefined,
+  ? (value.useSavedEhrDetails
+    ? value.onboarding === undefined && Object.keys(value).length === 2
+    : value.onboarding !== undefined)
+  : value.onboarding === undefined && value.useSavedEhrDetails === undefined,
 "Onboarding details and completion must be submitted together.")
   .refine((value) => Object.keys(value).length > 0, "No profile fields supplied.");
 
@@ -102,7 +106,7 @@ const commandMetadataSchema = z.object({ operationId: uuid, requestHash: z.strin
 export type ProfileCommandMetadata = z.infer<typeof commandMetadataSchema>;
 
 export interface ProfileVerification {
-  patientRecord?: { ehrPatientId: string; ehrRecordOrigin: "preexisting" | "created_by_vital" };
+  patientRecord?: { ehrPatientId: string; ehrRecordOrigin: "preexisting" | "created_by_vital"; source?: "linked_ehr_read" };
   specialty?: string;
   department?: { id: string; name: string };
 }
@@ -217,9 +221,28 @@ export function createProfileModule(db: CorePrismaClient, commandGuard?: Profile
     if (input.isOnboardingComplete) {
       if (patient.isOnboardingComplete) throw new ProfileError(409, "Onboarding already completed.");
       if (!verified?.patientRecord) throw new ProfileError(409, "Prepared patient onboarding receipt required.");
-      data.ehrPatientId = verified.patientRecord.ehrPatientId;
-      data.ehrRecordOrigin = verified.patientRecord.ehrRecordOrigin;
-      data.isRecordAvailable = true;
+      const record = verified.patientRecord;
+      if (Boolean(input.useSavedEhrDetails) !== (record.source === "linked_ehr_read")) {
+        throw new ProfileError(409, "Patient onboarding receipt does not match the requested workflow.");
+      }
+      if (input.useSavedEhrDetails) {
+        if (!patient.isRecordAvailable || patient.ehrPatientId !== record.ehrPatientId
+          || patient.ehrRecordOrigin !== record.ehrRecordOrigin) {
+          throw new ProfileError(409, "Saved hospital record no longer matches the patient profile.");
+        }
+        const consent = await tx.consentRecord.findFirst({
+          where: { patientId: patient.userId, consentType: "registration", appointmentId: null },
+          orderBy: [{ consentedAt: "desc" }, { id: "desc" }],
+          select: { accepted: true, agreementVersion: true },
+        });
+        if (!consent?.accepted || consent.agreementVersion !== CURRENT_AGREEMENT_VERSION) {
+          throw new ProfileError(409, "Accept the current VITAL agreement before completing setup.");
+        }
+      } else {
+        data.ehrPatientId = record.ehrPatientId;
+        data.ehrRecordOrigin = record.ehrRecordOrigin;
+        data.isRecordAvailable = true;
+      }
       data.isOnboardingComplete = true;
     }
     const result = await tx.vitalPatient.update({ where: { userId: patient.userId }, data, select: patientSelect });
