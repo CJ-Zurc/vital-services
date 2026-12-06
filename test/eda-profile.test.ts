@@ -382,6 +382,40 @@ test("profile: saved EHR onboarding preserves the owned record and rejects misma
   assert.equal(storedEvent(stub.rows().events.at(-1)).data.operation, "onboarded");
 });
 
+test("profile: saved EHR onboarding links an existing EHR record for a fresh patient marker", async () => {
+  const stub = databaseStub();
+  const profile = createProfileModule(stub.db, createProfileCommandGuard());
+  await profile.materialize(actor(), {}, metadata());
+  const input = { isOnboardingComplete: true, useSavedEhrDetails: true };
+  const workflowId = randomUUID();
+  const kind = "patient.onboarding";
+  const ehrPatientId = randomUUID();
+  await profile.workflows.prepare(actor(), { workflowId, kind, input }, metadata());
+
+  const evidence = { ...receipt(kind, workflowId, input), source: "linked_ehr_read", ehrPatientId };
+  const commit = (receipt: Row, command = metadata()) => profile.workflows.commit(actor(), workflowId, { input, receipt }, command);
+  await assert.rejects(commit(evidence), /Accept the current VITAL agreement/);
+  await stub.db.consentRecord.create({ data: { patientId: stub.rows().vitalPatient[0]!.userId as string,
+    consentType: "registration", accepted: true, agreementVersion: "1.0-2026" } });
+  const { source: _source, ...withoutSelfReadSource } = evidence;
+  for (const invalid of [withoutSelfReadSource, { ...evidence, ehrRecordOrigin: "created_by_vital" },
+    { ...evidence, ehrPatientId: "not-a-uuid" }]) {
+    await assert.rejects(commit(invalid), (error: unknown) => error instanceof ProfileError && error.status === 409);
+    assert.equal(stub.rows().vitalPatient[0]!.ehrPatientId, null);
+    assert.equal(stub.rows().vitalPatient[0]!.isOnboardingComplete, false);
+  }
+
+  const command = metadata();
+  const result = await commit(evidence, command);
+  assert.deepEqual(await commit(evidence, command), result);
+  const patient = result.data as Row;
+  assert.equal(patient.isOnboardingComplete, true);
+  assert.equal(patient.isRecordAvailable, true);
+  assert.equal(patient.ehrPatientId, ehrPatientId);
+  assert.equal(patient.ehrRecordOrigin, "preexisting");
+  assert.equal(stub.rows().events.filter(event => storedEvent(event).data.operation === "onboarded").length, 1);
+});
+
 test("profile: doctor fees and onboarding prerequisites are validated, specialty requires workflow", async () => {
   const stub = databaseStub();
   const profile = createProfileModule(stub.db, permit);
