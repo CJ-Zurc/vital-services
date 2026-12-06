@@ -59,5 +59,40 @@ test('patient search binds global name and hospital filters before the bounded r
  const pool={query,connect:async()=>({query,release(){}})} as unknown as Pool;
  const actor={authId,role:'patient',resource:authId,scopes:['appointments.discovery.read']} as Actor;
  const result=await createAppointmentReads(pool).discovery(actor,{q:'Ana',limit:12,availabilityFirst:'true'});assert.equal(result.doctors.length,0);
- const page=calls.find(c=>c.sql.startsWith('SELECT r.*'))!;assert.match(page.sql,/de.name ILIKE/);assert.match(page.sql,/hospitalName/);assert.doesNotMatch(page.sql,/de.email/);assert.equal(page.args[4],'%Ana%');assert.equal(page.args.at(-1),13);assert.match(page.sql,/availabilityRank/);
+ const page=calls.find(c=>c.sql.startsWith('SELECT r.*'))!;assert.match(page.sql,/de.name ILIKE/);assert.match(page.sql,/hospitalName/);assert.doesNotMatch(page.sql,/de.email/);assert.equal(page.args[3],'%Ana%');assert.equal(page.args.at(-1),13);assert.match(page.sql,/availabilityRank/);
+});
+
+test('doctor discovery advances after a directory refresh and rejects changed availability',async()=>{
+ const authId=randomUUID(),actor={authId,role:'patient',resource:authId,scopes:['appointments.discovery.read']} as Actor;
+ const slots=[{id:'doctor-1',specialty:'Cardiology'},{id:'doctor-2',specialty:'Cardiology'}];
+ let generation='first',calendarRevision=1,availabilityRevision=1;
+ const query=async(sql:string,args:unknown[]=[])=>{
+  if(sql.startsWith('SELECT generation'))return{rows:[{generation}]};
+  if(sql.includes('SELECT p.*'))return{rows:[{userId:authId}]};
+  if(sql.includes('SELECT md5(jsonb_build_array'))return{rows:[{revision:`${generation}:${calendarRevision}`}]};
+  if(sql.includes('AS revision,COUNT')){
+   const operationalFields=sql.includes('AS "directoryGeneration"')||sql.includes('AS "discoveryRevision"');
+   assert.match(sql,/next_slot\.version AS "nextSlotVersion"/);
+   return{rows:[{revision:operationalFields?`${generation}:${calendarRevision}:${availabilityRevision}`:String(availabilityRevision),total:'2'}]};
+  }
+  if(sql.startsWith('SELECT r.*')){
+   assert.match(sql,/de\.generation=ds\.generation/);
+   return{rows:args.at(-2)==='doctor-1'?slots.slice(1):slots};
+  }
+  if(sql.startsWith('SELECT d."userId" AS id,d."authId",d.specialty,d.bio'))return{rows:[{id:args[0],availabilityType:'in_person'}]};
+  if(sql.includes('COUNT(*)::text AS count'))return{rows:[{count:'0',average:null}]};
+  return{rows:[]};
+ };
+ const pool={query,connect:async()=>({query,release(){}})} as unknown as Pool;
+ const reads=createAppointmentReads(pool);
+ const first=await reads.discovery(actor,{limit:1});
+ generation='refreshed';
+ calendarRevision++;
+ const second=await reads.discovery(actor,{limit:1,cursor:first.meta.nextCursor!});
+ assert.deepEqual(second.doctors.map(doctor=>doctor.id),['doctor-2']);
+ assert.equal(second.meta.snapshot,first.meta.snapshot);
+ availabilityRevision++;
+ await assert.rejects(reads.discovery(actor,{limit:1,cursor:first.meta.nextCursor!}),{
+  status:409,code:'APPOINTMENT_READ_SNAPSHOT_CHANGED',
+ });
 });
