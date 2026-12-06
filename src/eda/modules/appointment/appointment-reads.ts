@@ -247,24 +247,30 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
     async discovery(actor:Actor,input:unknown={}){
       requireScope(actor,'appointments.discovery.read',actor.authId);await membership(pool,actor,'patient');
       const f=z.object({doctorId:z.uuid().optional(),q:z.string().trim().max(160).optional(),specialty:z.string().trim().max(160).optional(),consultationType:z.enum(['virtual','in_person']).optional(),availableDate:dateOnly.optional(),departments:z.string().max(120).optional().transform(v=>v?z.array(z.uuid()).max(3).parse(v.split(',')):[]),availabilityFirst:z.enum(['true','false']).optional(),...readPageInput}).strict().parse(input);
-      const generation=await directoryGeneration(pool);
-      const revision=await discoveryRevision(),page=prepareReadPage(actor,'doctor-discovery',{doctorId:f.doctorId??null,q:f.q??null,specialty:f.specialty??null,consultationType:f.consultationType??null,availableDate:f.availableDate??null,departments:f.departments,availabilityFirst:f.availabilityFirst??'false'},f,clock);
+      await directoryGeneration(pool);
+      const revision=await discoveryRevision();
+      const filters={doctorId:f.doctorId??null,q:f.q??null,specialty:f.specialty??null,consultationType:f.consultationType??null,availableDate:f.availableDate??null,departments:f.departments,availabilityFirst:f.availabilityFirst??'false'};
+      const page=prepareReadPage(actor,'doctor-discovery',filters,f,clock);
       const pattern=f.q?'%'+f.q.replace(/[\\%_]/g,'\\$&')+'%':null;
-      const doctors=await readCollectionPage<{id:string;specialty:string|null;departmentExternalId:string|null}>(pool,page,{sql:`SELECT d."userId" AS id,d.specialty,d.department_external_id AS "departmentExternalId",$3::text AS "discoveryRevision",$6::text AS "directoryGeneration",
-        CASE WHEN next_slot.at IS NULL THEN '1' ELSE '0' END AS "availabilityRank",next_slot.at::text AS "nextAt",COALESCE(array_position($4::text[],d.department_external_id),4)::text AS "departmentRank"
+      // Hash the matching doctors and slot values, independent of generation IDs and unrelated writes.
+      const directoryQuery={sql:`SELECT d."userId" AS id,d."authId",d.specialty,d.department_external_id AS "departmentExternalId",
+        d."availabilityType",de.name AS "directoryName",next_slot.id AS "nextSlotId",next_slot.version AS "nextSlotVersion",
+        CASE WHEN next_slot.at IS NULL THEN '1' ELSE '0' END AS "availabilityRank",next_slot.at::text AS "nextAt",COALESCE(array_position($3::text[],d.department_external_id),4)::text AS "departmentRank"
         FROM vital_doctors d JOIN vital_users u ON u.id=d."userId" AND u."authId"=d."authId"
-        LEFT JOIN doctor_directory_entries de ON de."doctorId"=d."userId" AND de.generation=$6 AND de."authId"=d."authId"
-        LEFT JOIN LATERAL (SELECT (s."slotDate"+s."startTime") AS at FROM schedules s WHERE s."doctorId"=d."userId" AND s."isPublished"
-         AND ($2::text IS NULL OR s."consultationType"::text IN ($2,'both')) AND ($9::date IS NULL OR s."slotDate"=$9)
-         AND (s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila'>$7
-         AND ($8::boolean=false OR ((s."slotDate"+s."startTime") AT TIME ZONE 'Asia/Manila'>$7 AND ($9::date IS NOT NULL OR s."slotDate"<=($7::timestamptz AT TIME ZONE 'Asia/Manila')::date+30)))
+        JOIN doctor_directory_state ds ON ds.id=1
+        LEFT JOIN doctor_directory_entries de ON de."doctorId"=d."userId" AND de.generation=ds.generation AND de."authId"=d."authId"
+        LEFT JOIN LATERAL (SELECT s.id,s.version,(s."slotDate"+s."startTime") AS at FROM schedules s WHERE s."doctorId"=d."userId" AND s."isPublished"
+         AND ($2::text IS NULL OR s."consultationType"::text IN ($2,'both')) AND ($7::date IS NULL OR s."slotDate"=$7)
+         AND (s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila'>$5
+         AND ($6::boolean=false OR ((s."slotDate"+s."startTime") AT TIME ZONE 'Asia/Manila'>$5 AND ($7::date IS NOT NULL OR s."slotDate"<=($5::timestamptz AT TIME ZONE 'Asia/Manila')::date+30)))
          AND NOT EXISTS(SELECT 1 FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status IN ('approved','confirmed')) ORDER BY s."slotDate",s."startTime",s.id LIMIT 1) next_slot ON TRUE
         WHERE d."isDoctorOnboardingComplete"=true AND u.role='doctor' AND ($1::text IS NULL OR d.specialty ILIKE '%'||$1||'%')
-        AND ($2::text IS NULL OR d."availabilityType"::text IN ($2,'both')) AND (cardinality($4::text[])=0 OR d.department_external_id=ANY($4::text[]))
-        AND ($10::text IS NULL OR d."userId"=$10) AND ($9::date IS NULL OR next_slot.at IS NOT NULL)
-        AND ($5::text IS NULL OR de.name ILIKE $5 OR d.specialty ILIKE $5 OR EXISTS(SELECT 1 FROM hospital_affiliations h WHERE h."doctorId"=d."userId" AND h."hospitalName" ILIKE $5))`,
-        values:[f.specialty??null,f.consultationType??null,revision,f.departments,pattern,generation,new Date(page.at),f.availabilityFirst==='true',f.availableDate??null,f.doctorId??null],
-        order:f.availabilityFirst==='true'?[{key:'availabilityRank',direction:'ASC',cast:'text'},{key:'nextAt',direction:'ASC',cast:'timestamp'},{key:'departmentRank',direction:'ASC',cast:'text'},{key:'id',direction:'ASC',cast:'text'}]:[{key:'specialty',direction:'ASC',cast:'text'},{key:'id',direction:'ASC',cast:'text'}]});
+        AND ($2::text IS NULL OR d."availabilityType"::text IN ($2,'both')) AND (cardinality($3::text[])=0 OR d.department_external_id=ANY($3::text[]))
+        AND ($8::text IS NULL OR d."userId"=$8) AND ($7::date IS NULL OR next_slot.at IS NOT NULL)
+        AND ($4::text IS NULL OR de.name ILIKE $4 OR d.specialty ILIKE $4 OR EXISTS(SELECT 1 FROM hospital_affiliations h WHERE h."doctorId"=d."userId" AND h."hospitalName" ILIKE $4))`,
+        values:[f.specialty??null,f.consultationType??null,f.departments,pattern,new Date(page.at),f.availabilityFirst==='true',f.availableDate??null,f.doctorId??null],
+        order:f.availabilityFirst==='true'?[{key:'availabilityRank',direction:'ASC',cast:'text'},{key:'nextAt',direction:'ASC',cast:'timestamp'},{key:'departmentRank',direction:'ASC',cast:'text'},{key:'id',direction:'ASC',cast:'text'}]:[{key:'specialty',direction:'ASC',cast:'text'},{key:'id',direction:'ASC',cast:'text'}]} satisfies Parameters<typeof readCollectionPage>[2];
+      const doctors=await readCollectionPage<{id:string;departmentExternalId:string|null}>(pool,page,directoryQuery);
       const results=[];
       for(const d of doctors.items){
         const doctor=await doctorDetails(d.id);
@@ -281,7 +287,10 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
         results.push({...doctor,...(f.departments.length?{departmentExternalId:d.departmentExternalId}:{}),starRating:summary.average===null?0:Number(summary.average),reviewCount:z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).parse(summary.count),
           earliestSlot:first?{id:first.id,date:first.slotDate,startTime:first.startTime,endTime:first.endTime,endsNextDay:first.endsNextDay,consultationType:first.consultationType,consultationTypeLabel:first.consultationTypeLabel}:null});
       }
-      if(await discoveryRevision()!==revision||await directoryGeneration(pool)!==generation)throw new DomainError(409,'APPOINTMENT_READ_SNAPSHOT_CHANGED','Discovery changed during composition.');
+      if(await discoveryRevision()!==revision){
+        const validation=prepareReadPage(actor,'doctor-discovery',filters,{limit:1,cursor:doctors.meta.validationCursor},clock);
+        await readCollectionPage(pool,validation,directoryQuery);
+      }
       await membership(pool,actor,'patient');return {doctors:results,meta:doctors.meta};
     },
     async schedules(actor:Actor,input:unknown={}){requireScope(actor,'appointments.schedule.read',actor.authId);const d=await membership(pool,actor,'doctor');
