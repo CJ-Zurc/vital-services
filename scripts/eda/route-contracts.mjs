@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, resolve, relative } from 'node:path';
@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const require = createRequire(import.meta.url);
-const web = resolve(dirname(fileURLToPath(import.meta.url)), '../../../vital-web');
+const scriptDir = dirname(fileURLToPath(import.meta.url));
+const lowerWeb = resolve(scriptDir, '../../../vital-web');
+const web = existsSync(lowerWeb) ? lowerWeb : resolve(scriptDir, '../../../VITAL_WEB');
 const uuid = '12345678-1234-4123-8123-123456789abc';
 const methods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 // Git checkout line endings must not change the reviewed source identity.
@@ -66,7 +68,7 @@ const reviewedHashes = Object.freeze({
   'lib/eda/audit-bff.ts': 'c619eb562a710bb09ceb182f96987ba71754ade13b47ae712f44894fbc463463',
   'app/api/admin/audit-logs/export/route.ts': 'a5e810c29912b92829c124dc619f9bfa382f41043131cba8afa09f98f8459a49',
   'app/api/admin/audit-logs/route.ts': '60c155976ad3e852c31dddadea4a2ea76f5060c1839076f1e2277bf442cef74e',
-  'lib/eda/intelligence-bff.ts': '3fed93b0b7ef8ff2e24f3294206a59d79f2f39651a675d48c92c3844293f6b50',
+  'lib/eda/intelligence-bff.ts': '3b8d3b5cfa924bd4f026c8942cf9b975f04f4f000ee15dadc838d477c2732b35',
   'lib/eda/intelligence-paths.ts': '39768456924e92afac07ca8481407b29088c7489d0f9c7a07d5905c53ea56a40',
   'tests/intelligence-paths.test.ts': 'ef9802b3d1408623832841b706e1e8a4ed0e9693682827e5a99a6aaef1fb6a4e',
   'tests/intelligence-departments.test.ts': 'ff4912c60f6ef9fc1169be3183dffefd643d1bc3b0e956040cb0fcff1000b462',
@@ -121,7 +123,7 @@ const reviewedHashes = Object.freeze({
   'app/api/patient/appointments/[appointmentId]/receipt/route.ts': 'e46cd775590bcbb236ae0bb13f0e74bab030ba1ebdb28d9749811715d9a261ef',
   'app/api/patient/appointments/[appointmentId]/receipt/file/route.ts': 'e46cd775590bcbb236ae0bb13f0e74bab030ba1ebdb28d9749811715d9a261ef',
   'lib/eda/acknowledgment-bff.ts': '7911ce0ea7560a9acff86a6dd0e2e67a0c614cf6ee25ce7805c4d0692c43e177',
-  'proxy.ts': 'ff7433c4f8ed9cc2f6ad874dc1085c754d79a991a6b337c76ff1cc33b7928199',
+  'proxy.ts': '34d72e251c3133dd512b336493453a4ee7c7aabeb71edb50f17f5dad842058c5',
   'tests/eda-ingress-policy.test.ts': '76e048956f619a7903ef986cf8773efac21e5219b8709d076235c0f4af88b691',
   'app/api/admin/analytics/batches/current/route.ts': '8ed67fd1777a6d676558ccfa189c25d050b878b4e655a0970fa7aed57b8bd976',
   'app/api/admin/analytics/batches/refresh/route.ts': '7bea4132b7d1e9a34eb6793114843f740a8796b788f4b2b9f3362c7ba729ae71',
@@ -147,7 +149,7 @@ const reviewedHashes = Object.freeze({
   'app/api/auth/google/url/route.ts': '917968f13f9a262a5d28a402a71df86e2cdcd4ed957f6b4a6e990524b0ede8b0',
   'app/api/auth/login/resend/route.ts': '4c077d838874ea152c83e59927aef14248b38c4524efbbd7151acefbfd4242cd',
   'app/api/auth/login/route.ts': 'db366d0fe82e01cd8c5297f3df4f24b34abf2c65cb411b6a220e182485b62342',
-  'app/api/auth/logout/route.ts': '55bce8a2d3d341fe8492a64cc15381d5c0dcc9675a9548698e9ba532d640a4ac',
+  'app/api/auth/logout/route.ts': '188ba4721122ac19f2621bb0f2603c46a343e960e3f64156f106a419cc3f0838',
   'app/api/auth/me/password/route.ts': 'f9cb254895ae80c2adb4afd469f5617b69f57287b38b0b5fec0daf217b200ec5',
   'app/api/auth/me/profile-picture/route.ts': '48ae52ddbff896023428b1390ebb91e63888b4cb6b50bdd1a319ab35c2350dc3',
   'app/api/auth/me/route.ts': 'd51e7b3b0f899ce09846c13152c456c79a4ece77eb703e752e8ab3362857d491',
@@ -247,8 +249,8 @@ const reviewedHashes = Object.freeze({
   'lib/auth-errors.ts': '90e5ea727d415ea7d22cf2f3e00a9022ad179ef7187518d1e483fc0171b3de1c',
   'lib/auth-profile-format.ts': '7b747465ce29a41dabd9cfb06927e90a1eeca55c66d8f9fe1ec28510d0a6f27d',
   'lib/auth-profiles.ts': 'c603a8fa0a0483dc570a1be36bdb905cf51a65bc69fad1f834a8c278231c7206',
-  'lib/auth.ts': '9a5c940fcc816ffee5452bd5a2d3b5c32c2db95d24fd6d2a8b376a78ff5126b3',
-  'lib/client-session.ts': '06308febd429b1ba2173b4c72ae95dcf8ddd64615b1bf058a7c09f411e40ef9f',
+  'lib/auth.ts': '910459ca24b0596a58baeb58f43432c26ea6ed1a11fd32a62157f8271709da9b',
+  'lib/client-session.ts': '5fa66cc0cd449fc14bef40c44273840e658ffd5a8a486cbc29538b92017ea94c',
   'lib/cn.ts': 'e05155c088aebc65066f00d1d3bcf556509d157e15c62c99ba391e58b28692e6',
   'lib/cookies.ts': 'ca53e11a9b83c462fecd2ee4eae8d2a4d41edccbde507f96af689645d9e9e359',
   'lib/date-block-matching.ts': '284b1f3d2d6bbd5c11029ad1374321365a958be35d175d8de1328e42b8111f3b',
@@ -332,7 +334,7 @@ const reviewedHashes = Object.freeze({
   'lib/password-policy.ts': '49bbe4b4ee4515747b42d0791625efbb669fe8930d5d53ebf38bd97558242142',
   'lib/patient-appointment-projection.ts': 'adafeb8575f52bca3425ebf33a077a4dcd39dde7d14d347c176c07877d9f5628',
   'lib/patient-booking.ts': '05757183a811861c777eb4dc05a1c110cf251c6f09020333a7cdd313fd770f70',
-  'lib/patient-file-open.ts': '80a5a0a0ef634598fbb1aff73055c3cede7b687ca70f646c0a7021a5d0209940',
+  'lib/patient-file-open.ts': 'b25a3380d617d5152777af1df4ca2d79d6e1fa6ef9d1b93892ca7f44c77b34fe',
   'lib/ph-address.ts': '62d896dcfc81323f9f03aade96b908103504c1a39bf8d7e245e4089c35f0b9dd',
   'lib/profile-operation.ts': '6c0191f1023ba0cddda195bcbae6d9738a2c40da68656e4fb78c5c701e868158',
   'lib/reschedule-usage.ts': '584ec7c08356947ba226d7104a479b4abdf8ac88c3ec104fdd929e02f369dc4b',
@@ -342,7 +344,7 @@ const reviewedHashes = Object.freeze({
   'lib/server-logger.ts': '0049707338533fca27a8049054f89f0c345dd48d54c46ae06dede3dd975c4c82',
   'lib/server-rbac.ts': '9ae2feaab1a9ed2e4e8348f287a083bf89751f49fb406e55c60677d366423614',
   'lib/session-response.ts': '264bd257a1aad67c27f211f8f7d7d1cef2782f2dd45d39706ff836a1a21c5143',
-  'lib/sso-return.ts': 'f9e707502db0ddaf293bbdd058f31c263dd57845083f78c7c7844d1fa32e4a2d',
+  'lib/sso-return.ts': 'e1a12bbd1f0eeb46bfbf9f03c9e1a75b3f01a4bcf5525b24918359264335e537',
   'lib/sso-session.ts': '3d59568747c6a36d8f0fa244a53090be47cea4f0b1c6b9bc1437cb1d623c17c6',
   'lib/trace-departments.ts': 'dfb3ec3f6141a3d7523eeb4af0a523d753a44a332cc15ad57d52ae319b49e8cd',
   'lib/useAuthStore.ts': 'df13c11221360a3eaf70baa3f40150c50813fde91ecd660723ed7e1a5d16b946',

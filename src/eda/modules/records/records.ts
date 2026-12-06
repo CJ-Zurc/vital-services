@@ -18,6 +18,7 @@ import { clinicalHash,protectPayload,unprotectPayload } from "./protection.js";
 import { verifyEhrEvidence,verifyMedicineClassifications,validatePrescriptionSelections } from "./ehr-evidence.js";
 import { createRecordsCollections } from './collection-reads.js';
 import { publicDocument } from './document-view.js';
+import { joinVitalAppUrl } from '../../shared/app-base-url.js';
 
 type Patient={userId:string;authId:string;ehrPatientId:string|null;version:number};
 const payloadBinding=(patientId:string,resourceId:string,schema:string)=>({patientId,resourceId,schema});
@@ -220,7 +221,7 @@ export function createRecordsModule(pool:Pool,config:RecordsConfig,clock=Date.no
             }
           }
         }
-        const unsigned={...demographics,retrievalUrl:new URL('/documents/'+(w.kind==='medical-certificate'?'medical-certificate':'prescription')+'/'+id,config.appOrigin).href,...clinicalData,...parties,...signing,payloadSchemaVersion:2,templateVersion:'bgh-capstone-v3',signedBy:actor.authId,signedAt:issuedAt.toISOString(),issuedAt:issuedAt.toISOString(),accessCode};const canonical={...unsigned,contentHash:clinicalHash(unsigned)};const payload=protectPayload(config.keyring,payloadBinding(w.patientId,id,"document.v1"),canonical);
+        const unsigned={...demographics,retrievalUrl:joinVitalAppUrl(config.appOrigin ?? '','/documents/'+(w.kind==='medical-certificate'?'medical-certificate':'prescription')+'/'+id),...clinicalData,...parties,...signing,payloadSchemaVersion:2,templateVersion:'bgh-capstone-v3',signedBy:actor.authId,signedAt:issuedAt.toISOString(),issuedAt:issuedAt.toISOString(),accessCode};const canonical={...unsigned,contentHash:clinicalHash(unsigned)};const payload=protectPayload(config.keyring,payloadBinding(w.patientId,id,"document.v1"),canonical);
         const filePayload=protectPayload(config.keyring,payloadBinding(w.patientId,assetId,"file.v1"),{documentId:id});
         await tx.query(`INSERT INTO records_file_assets (id,"patientId","appointmentId",kind,version,state,"protectedPayload","objectKey","mimeType","byteLength","createdAt")
           VALUES($1,$2,$3,$4,0,'processing',$5::jsonb,$6,'application/pdf',0,$7)`,[assetId,w.patientId,appointmentId,w.kind,JSON.stringify(filePayload),"quarantine/records/"+assetId+".pdf",issuedAt]);

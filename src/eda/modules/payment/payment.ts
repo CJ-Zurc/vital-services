@@ -6,6 +6,7 @@ import type { BillingContext } from "../appointment/appointment-billing.js";
 import type { AppointmentParticipant } from "../appointment/appointment-contracts.js";
 import type { CheckoutObservation, PaymentProvider, RefundObservation } from "./payment-provider.js";
 import { decimalCentavos, type OperationStatus, type PaymentCommand, type PaymentOperationRow, type PaymentRow, type PaymentStore, type PaymentTx } from "./payment-store.js";
+import { joinVitalAppUrl, normalizeVitalAppBaseUrl } from "../../shared/app-base-url.js";
 
 export interface PaymentMetadata { operationId: string; requestHash: string }
 export interface BillingParticipantIntent {
@@ -82,11 +83,9 @@ export function createPaymentModule(config: {
   const kind=provider.kind??"paymongo";
   const compatible=(row:PaymentRow)=>row.paymentProvider===kind;
   const states=(row:PaymentRow|null,ops:PaymentOperationRow[],fallback:OperationStatus="completed")=>operationState(row?.currentCheckoutOperationId?ops.filter(o=>o.operationType!=="checkout"||o.id===row.currentCheckoutOperationId):ops,fallback);
-  let origin: URL;
+  let appBaseUrl: string;
   try {
-    origin = new URL(config.appOrigin);
-    if (origin.username || origin.password || origin.search || origin.hash || origin.pathname !== "/"
-      || !(origin.protocol === "https:" || origin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(origin.hostname))) throw new Error();
+    appBaseUrl = normalizeVitalAppBaseUrl(config.appOrigin);
   } catch { throw new Error("PAYMENT_APP_ORIGIN_INVALID"); }
   const active = () => { if (!config.enabled) fail(503, "PAYMENT_OWNER_DISABLED"); };
   const result = (row: PaymentRow | null, status: OperationStatus = "completed", operationId?: string, allowCheckout = false): PaymentResult =>
@@ -449,7 +448,7 @@ export function createPaymentModule(config: {
           requestHash: requestHash("PROVIDER", key, { amountCentavos: row.amountCentavos, currency: row.currency, appointmentId: id }), status: "pending",
           providerId: null, result: null, error: null, actorAuthId: actor.authId, authorizationIntentId, executionStartedAt: null,
           firstAttemptAt: null, leaseOwner: owner, leaseUntil: delay(60, now()), attempts: 0, requestBody: null, correlationId: actor.correlationId };
-        if(op.operationType==='checkout'&&!op.executionStartedAt)op.requestBody={checkoutContext:provider.checkoutContext??null,firstRequest:{operationId:op.id,appointmentId:id,billingLineageId:row.billingLineageId,amountCentavos:row.amountCentavos,currency:'PHP',successUrl:`${origin.origin}/payment/return?appointment=${id}&payment=success`,cancelUrl:`${origin.origin}/payment/return?appointment=${id}&payment=cancelled`}};
+        if(op.operationType==='checkout'&&!op.executionStartedAt)op.requestBody={checkoutContext:provider.checkoutContext??null,firstRequest:{operationId:op.id,appointmentId:id,billingLineageId:row.billingLineageId,amountCentavos:row.amountCentavos,currency:'PHP',successUrl:joinVitalAppUrl(appBaseUrl,`/payment/return?appointment=${id}&payment=success`),cancelUrl:joinVitalAppUrl(appBaseUrl,`/payment/return?appointment=${id}&payment=cancelled`)}};
         if(op.requestBody && provider.canonicalCheckoutRequest)op.requestBody.canonicalRequest=provider.canonicalCheckoutRequest(checkoutRequestSchema.parse(op.requestBody.firstRequest));
         op.status = "pending"; op.error = null; op.leaseOwner = owner; op.leaseUntil = delay(60, now()); op.authorizationIntentId = authorizationIntentId;
         if (existing) await tx.saveOperation(op); else await tx.insertOperation(op);

@@ -560,3 +560,32 @@ test('Records episode payment read binds current lineage association and review 
  f.state().appointment.doctorConfirmedAt=new Date(f.now);f.state().appointment.paperworkLockedAt=new Date(f.now);
  assert.throws(()=>assertPaperwork(f.state().appointment,f.now),isCode('RECORDS_PAPERWORK_CLOSED'));
 });
+
+test('EDA Records QR retrievalUrl preserves appOrigin subpath for prescriptions and medical certificates', async () => {
+  const f = fixture();
+  const subpathModule = createRecordsModule(f.pool, { ...f.config, appOrigin: 'https://bgh-one.life/vital/' }, () => f.now);
+
+  const rxWorkflow = randomUUID();
+  const rxData = { signingConfirmed: true, lines: [catalogLine()] };
+  const rxPrep = await subpathModule.prepareDocument(f.actor('document.prepare'), f.meta(), {
+    workflowId: rxWorkflow, kind: 'prescription', patientId: f.patientId, appointmentId: f.id, expectedVersion: 1, data: rxData,
+  });
+  const rxIssued = await subpathModule.issueDocument(f.actor('document.issue', rxWorkflow), f.meta(), {
+    workflowId: rxWorkflow, inputHash: rxPrep.inputHash, data: rxData, receipt: f.receipt(rxWorkflow, rxData, 'treatment', catalogClaims(rxData.lines)),
+  });
+  const rxDoc = f.state().documents.get(rxIssued.id)!;
+  const rxPayload = unprotectPayload<{ retrievalUrl: string }>(keyring, { patientId: f.patientId, resourceId: rxIssued.id, schema: 'document.v1' }, rxDoc.protectedPayload);
+  assert.equal(rxPayload.retrievalUrl, `https://bgh-one.life/vital/documents/prescription/${rxIssued.id}`);
+
+  const mcWorkflow = randomUUID();
+  const mcData = { signingConfirmed: true, purpose: 'SYNTHETIC', diagnosis: 'SYNTHETIC' };
+  const mcPrep = await subpathModule.prepareDocument(f.actor('document.prepare'), f.meta(), {
+    workflowId: mcWorkflow, kind: 'medical-certificate', patientId: f.patientId, appointmentId: f.id, expectedVersion: 1, data: mcData,
+  });
+  const mcIssued = await subpathModule.issueDocument(f.actor('document.issue', mcWorkflow), f.meta(), {
+    workflowId: mcWorkflow, inputHash: mcPrep.inputHash, data: mcData, receipt: f.receipt(mcWorkflow, mcData, 'treatment'),
+  });
+  const mcDoc = f.state().documents.get(mcIssued.id)!;
+  const mcPayload = unprotectPayload<{ retrievalUrl: string }>(keyring, { patientId: f.patientId, resourceId: mcIssued.id, schema: 'document.v1' }, mcDoc.protectedPayload);
+  assert.equal(mcPayload.retrievalUrl, `https://bgh-one.life/vital/documents/medical-certificate/${mcIssued.id}`);
+});
