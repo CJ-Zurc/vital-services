@@ -226,8 +226,11 @@ export function createProfileModule(db: CorePrismaClient, commandGuard?: Profile
         throw new ProfileError(409, "Patient onboarding receipt does not match the requested workflow.");
       }
       if (input.useSavedEhrDetails) {
-        if (!patient.isRecordAvailable || patient.ehrPatientId !== record.ehrPatientId
-          || patient.ehrRecordOrigin !== record.ehrRecordOrigin) {
+        const unlinked = !patient.isRecordAvailable && patient.ehrPatientId === null && patient.ehrRecordOrigin === "none";
+        const matches = patient.isRecordAvailable && patient.ehrPatientId === record.ehrPatientId
+          && patient.ehrRecordOrigin === record.ehrRecordOrigin;
+        const newLink = unlinked && record.ehrRecordOrigin === "preexisting" && z.uuid().safeParse(record.ehrPatientId).success;
+        if (!matches && !newLink) {
           throw new ProfileError(409, "Saved hospital record no longer matches the patient profile.");
         }
         const consent = await tx.consentRecord.findFirst({
@@ -237,6 +240,11 @@ export function createProfileModule(db: CorePrismaClient, commandGuard?: Profile
         });
         if (!consent?.accepted || consent.agreementVersion !== CURRENT_AGREEMENT_VERSION) {
           throw new ProfileError(409, "Accept the current VITAL agreement before completing setup.");
+        }
+        if (newLink) {
+          data.ehrPatientId = record.ehrPatientId;
+          data.ehrRecordOrigin = record.ehrRecordOrigin;
+          data.isRecordAvailable = true;
         }
       } else {
         data.ehrPatientId = record.ehrPatientId;

@@ -25,8 +25,18 @@ are returned; no IDs, MRN, names, diagnoses or clinical history are projected.
 Only a genuine EHR 404 yields `found:false`. Denials/outages remain visible
 failures and block submission until retried. Late/retried reads preserve edited
 fields. Agreement acceptance remains mandatory before onboarding submission.
-Existing-patient writes still use the existing contact/address allowlist and
-receipt recovery. This does not bypass EHR's independent write authorization.
+For completion with saved details, Web repeats the authenticated patient-self
+lookup and sends its result to Core through the prepared onboarding workflow.
+With current registration consent, Core can record the EHR UUID as a preexisting
+link on a fresh patient marker. A marker with an existing link must match the
+same EHR UUID and retain its provenance. Linking and marking setup complete
+happen atomically in Core. Completing setup this way needs no EHR write.
+VITAL requires contact number and address during setup. Web submits new or
+corrected details through the EHR patient-self write and receipt workflow.
+EHR checks active biometric enrollment before accepting the write.
+
+Deploy the EHR and Gateway routes before the compatible Web and Services release.
+The changes use the existing profile schema.
 
 Chief-complaint correction remains doctor-only, virtual/confirmed, versioned,
 code-unlocked, within its live paperwork window and free of conflicting operations.
