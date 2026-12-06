@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve, relative, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import ts from 'typescript';
 import { reviewRouteContract } from '../../scripts/eda/route-contracts.mjs';
 
-const web = resolve(dirname(fileURLToPath(import.meta.url)), '../../../vital-web');
+const testDir = dirname(fileURLToPath(import.meta.url));
+const lowerWeb = resolve(testDir, '../../../vital-web');
+const web = existsSync(lowerWeb) ? lowerWeb : resolve(testDir, '../../../VITAL_WEB');
 const sha = (text: string) => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
 type Route = { path: string; source: string; sourceSha256: string; methods: string[] };
 const read = (file: string) => readFileSync(resolve(web, file), 'utf8');
