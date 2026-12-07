@@ -1,3 +1,4 @@
+import {paperworkExpired} from '../appointment/timing-policy.js';
 import type { PoolClient } from "pg";
 import { DomainError, type Actor } from "../../contracts/actor.js";
 import type { AppointmentRow } from "../appointment/appointment-contracts.js";
@@ -10,7 +11,7 @@ export function paperworkDeadline(row:Pick<AppointmentRow,"completionDeadlineAt"
 }
 export function assertPaperwork(row:AppointmentRow, now:number) {
   if(row.consultationType==="in_person")recordsDenied(403,"IN_PERSON_BOOKING_ONLY");
-  if(row.status!=="confirmed"||row.doctorConfirmedAt||row.paperworkLockedAt||paperworkDeadline(row).getTime()<=now)
+  if(row.status!=="confirmed"||row.doctorConfirmedAt||row.paperworkLockedAt||paperworkExpired(paperworkDeadline(row),now))
     recordsDenied(409,"RECORDS_PAPERWORK_CLOSED");
 }
 export async function medicalConsent(tx:Pick<PoolClient,"query">,patientId:string,appointmentId?:string|null) {

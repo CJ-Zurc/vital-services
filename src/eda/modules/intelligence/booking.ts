@@ -33,9 +33,9 @@ export async function approvedHandoff(db:{query:PoolClient['query']},appointment
 
 export async function captureBooking(db:PoolClient,actor:Actor,appointmentId:string,chiefComplaint:string|null,opqrst:unknown,age:number|null){
   const settings=(await db.query("SELECT \"activatedAt\" FROM ai_settings WHERE id='symptom-analytics'")).rows[0];if(!settings)return;
-  const payload=intakePayloadSchema.parse({chiefComplaint,opqrst,primarySymptom:{id:null,name:'Other / not sure'}}),id=randomUUID(),crypto=intakeCrypto();
+  const payload=intakePayloadSchema.parse({chiefComplaint,opqrst,primarySymptom:{id:null,name:'Other / not sure'}}),id=randomUUID(),runId=randomUUID(),crypto=intakeCrypto();
   await db.query('INSERT INTO ai_submissions(id,"appointmentId","patientAuthId","intakeVersion","submittedAt","reportDate","expiresAt","ageYears",payload,"sourceHash") VALUES($1,$2,$3,0,NOW(),(NOW() AT TIME ZONE \'Asia/Manila\')::date,NOW()+INTERVAL \'12 months\',$4,$5,$6)',[id,appointmentId,actor.authId,age,JSON.stringify(crypto.encrypt(payload,id)),hash(payload)]);
-  await captureSymptomEvidence(db,id,{id,version:0,confirmedOutcome:'skipped'},null,process.env);
+  await db.query('INSERT INTO ai_symptom_evidence("submissionId","protectedEvidence",outcome,comparable,corrected,"recognizedCount","modelVersions","reviewStatus","originalRunId") VALUES($1,$2,\'pending\',false,false,0,\'{}\',\'not_patient_reviewed\',$3)',[id,JSON.stringify(crypto.encrypt({schemaVersion:2,reviewStatus:'not_patient_reviewed',intakeVersion:0,outcome:'pending',analysisRunId:runId,originalIntake:payload,sourceHash:hash(payload)},id)),runId]);
   await db.query('UPDATE pre_consultations SET "aiSubmissionId"=$2 WHERE "appointmentId"=$1',[appointmentId,id]);
-  await db.query("INSERT INTO ai_jobs(id,kind,\"resourceId\",\"sourceVersion\") VALUES($1,'submission',$2,0)",[randomUUID(),id]);
+  await db.query("INSERT INTO ai_jobs(id,kind,\"resourceId\",\"sourceVersion\") VALUES($1,'submission',$2,0)",[runId,id]);
 }

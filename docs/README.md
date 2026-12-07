@@ -75,3 +75,5 @@ See [v6 PDF-only fixes](v6-portal-records.md) for retired features, duplicate-re
 See [QA records, messaging, and responsive dashboard](qa-records-messaging-dashboard.md) for the current fixes and unresolved acceptance checks.
 
 See [patient status and completion confirmation](patient-status-completion-modal.md) for episode payment projection and the VITAL completion modal.
+
+See [v12 portal and demo timing](v12-demo-experience.md) for background recognition, manual walkthrough configuration, migration prerequisites and rollback. Delivery remains on hold.

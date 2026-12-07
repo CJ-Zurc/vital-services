@@ -1,3 +1,4 @@
+import {completionPermissions} from './completion-permissions.js';
 import {createAppointmentAdminReporting} from "./appointment-admin-reporting.js";
 import { createAdminAppointmentOverview } from './appointment-admin-overview.js';
 import { appointmentAccessState } from './appointment-access.js';
@@ -82,7 +83,7 @@ export function createAppointmentCompletionOwner(pool: Pool, _reads: Pick<Appoin
         const relation = (r: NonNullable<AppointmentReadSnapshot['sourceAppointment']>) => ({ ...r,
           scheduledAt: new Date(r.scheduledAt), proposedEndAt: r.proposedEndAt ? new Date(r.proposedEndAt) : null, updatedAt: new Date(r.updatedAt),
           statusLogs: r.statusLogs.map(l => ({ ...l, changedAt: new Date(l.changedAt).toISOString() })) });
-        appointments.push({ canViewPatientName:true,patientNameAuthId:row.patientAuthId,access:await appointmentAccessState(pool,row as unknown as Parameters<typeof appointmentAccessState>[1],clock()),id: row.id, version: row.version, patientId: row.patientId, doctorId: row.doctorId, patientAuthId: row.patientAuthId, doctorAuthId: row.doctorAuthId,
+        appointments.push({completion:completionPermissions({...row,scheduledAt:new Date(row.scheduledAt),proposedEndAt:row.proposedEndAt?new Date(row.proposedEndAt):null,completionDeadlineAt:row.completionDeadlineAt?new Date(row.completionDeadlineAt):null,doctorConfirmedAt:row.doctorConfirmedAt?new Date(row.doctorConfirmedAt):null,patientConfirmedAt:row.patientConfirmedAt?new Date(row.patientConfirmedAt):null,paperworkLockedAt:row.paperworkLockedAt?new Date(row.paperworkLockedAt):null},actor.role,payment?.status==='paid'&&!payment.reviewRequired,row.rescheduleProposals.some(p=>['pending','pending_patient_confirmation'].includes(p.status)),clock()), canViewPatientName:true,patientNameAuthId:row.patientAuthId,access:await appointmentAccessState(pool,row as unknown as Parameters<typeof appointmentAccessState>[1],clock()),id: row.id, version: row.version, patientId: row.patientId, doctorId: row.doctorId, patientAuthId: row.patientAuthId, doctorAuthId: row.doctorAuthId,
           rating: null, canRate: false,
           disputesEnabled:process.env.VITAL_TRACE_DISPUTES_ENABLED==='true',
           reviewHold: ((row as unknown as Record<string, unknown>).reviewHold as boolean) ?? false,

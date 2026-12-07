@@ -40,7 +40,7 @@ export function createIntelligence(pool:Pool,environment:NodeJS.ProcessEnv=proce
         requireScope(actor,'ai.admin',actor.authId);
         if(!intelligenceEnabled(environment)||actor.role!=='admin'||!(await pool.query('SELECT 1 FROM vital_admins WHERE "authId"=$1',[actor.authId])).rowCount)fail(403,'AI_ADMIN_DENIED');
         if(environment.VITAL_AI_ANALYTICS_ENABLED!=='true')fail(503,'AI_ANALYTICS_DISABLED');
-        if(action==='admin/symptoms'||action==='admin/symptoms/export'){const report=await symptomReport(pool,input);return action.endsWith('/export')?{csv:symptomCsv(report),filename:'symptom-recognition-corrections-'+report.range.from+'-'+report.range.to+'.csv'}:report;}
+        if(action==='admin/symptoms'||action==='admin/symptoms/export'){const report=await symptomReport(pool,input);return action.endsWith('/export')?{csv:symptomCsv(report),filename:'symptom-recognition-'+report.range.from+'-'+report.range.to+'.csv'}:report;}
         if(action==='admin/dashboard')return dashboard(pool,input);
         if(action==='admin/patterns')return patterns(pool);
         if(action==='admin/refresh'){await pool.query("UPDATE ai_jobs SET status='pending',attempts=0,\"availableAt\"=NOW() WHERE kind='submission' AND status='failed' AND \"resourceId\" IN (SELECT id::text FROM ai_submissions WHERE \"expiresAt\">NOW())");await pool.query("INSERT INTO ai_jobs(id,kind,\"resourceId\",\"sourceVersion\") VALUES($1,'clusters','refresh',$2) ON CONFLICT DO NOTHING",[randomUUID(),Math.floor(Date.now()/60000)]);return{status:'queued'};}
@@ -66,6 +66,7 @@ export function createIntelligence(pool:Pool,environment:NodeJS.ProcessEnv=proce
           await db.query('DELETE FROM ai_intake_drafts WHERE "patientAuthId"=$1 AND "sessionBinding"=$2',[actor.authId,binding]);return{deleted:true};});
       }
       await authority(actor,action,sandbox);
+      if(!sandbox&&['intakes/analyze','intakes/status','intakes/confirm'].includes(action))fail(410,'AI_PATIENT_REVIEW_RETIRED');
       if(action==='catalog'){
         const q=z.string().max(100).parse(input.query??'').toLowerCase();
         const catalog=z.array(z.object({id:z.string(),name:z.string()})).parse(JSON.parse(readFileSync(environment.VITAL_AI_CATALOG_FILE??'/app/assets/ai/symptoms.json','utf8')));

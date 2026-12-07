@@ -174,7 +174,7 @@ test("EDA Appointment calendar uses Philippine overnight intervals and end-time 
   assert.equal(appointmentExpired({scheduledAt:range.startsAt,proposedEndAt:range.endsAt},range.startsAt.getTime()+1),false);
   assert.equal(appointmentExpired({scheduledAt:range.startsAt,proposedEndAt:range.endsAt},range.endsAt.getTime()),true);
   assert.equal(appointmentExpired({scheduledAt:range.startsAt},range.startsAt.getTime()),true);
-  assert.equal(completionDue({scheduledAt:range.startsAt,proposedEndAt:null,slotEndsAt:range.endsAt,completionDeadlineAt:null},range.endsAt.getTime()+172800000),true);
+  assert.equal(completionDue({scheduledAt:range.startsAt,proposedEndAt:null,slotEndsAt:range.endsAt,completionDeadlineAt:null,doctorConfirmedAt:range.endsAt},range.endsAt.getTime()+172800000),true);
 });
 
 test('EDA Appointment completion shares the patient retention fence before publishing its transition', async () => {
@@ -291,13 +291,13 @@ test("EDA Appointment maintenance records quoted expiry with distinct actor and 
   assert.equal(args[8],'expire');assert.equal(f.state().events.filter(event=>event.eventType==='vital.audit.requested').length,1);
 });
 test("EDA Appointment automatic completion rechecks unresolved proposals rather than completing a stale selection",async()=>{
-  const f=fixture();f.state().row.status='confirmed';f.state().row.scheduledAt=new Date(f.now-3*86400000);f.state().row.proposedEndAt=new Date(f.now-2*86400000);f.proposal();
+  const f=fixture();f.state().row.status='confirmed';f.state().row.doctorConfirmedAt=new Date(f.now-3*86400000);f.state().row.scheduledAt=new Date(f.now-3*86400000);f.state().row.proposedEndAt=new Date(f.now-2*86400000);f.proposal();
   assert.equal((await createAppointmentMaintenance(f.pool,f.owners,undefined,()=>f.now).lifecycle()).processed,0);
   assert.equal(f.state().row.status,'confirmed');assert.equal(f.state().events.length,0);assert.equal(f.effects.length,0);
 });
 test('EDA Appointment late first acknowledgement cannot reopen an expired fallback paperwork window',async()=>{
   for(const role of ['patient','doctor'] as const){const f=fixture();f.state().row.status='confirmed';f.state().row.scheduledAt=new Date(f.now-3*86400000);f.state().row.proposedEndAt=new Date(f.now-2*86400000);
-    await assert.rejects(f.module(true).complete(f.actor('complete',role),f.id,f.meta(),{expectedVersion:0}),error=>error instanceof DomainError&&error.code==='APPOINTMENT_COMPLETION_DEADLINE');
+    await assert.rejects(f.module(true).complete(f.actor('complete',role),f.id,f.meta(),{expectedVersion:0}),error=>error instanceof DomainError&&error.code===(role==='patient'?'APPOINTMENT_DOCTOR_CONFIRMATION_REQUIRED':'APPOINTMENT_COMPLETION_DEADLINE'));
     assert.equal(f.state().row.completionDeadlineAt,null);assert.equal(f.state().row.doctorConfirmedAt,null);assert.equal(f.state().row.patientConfirmedAt,null);assert.equal(f.state().events.length,0);}
 });
 
@@ -487,11 +487,31 @@ test('missing virtual final diagnosis leaves appointment and completion events u
   assert.deepEqual(f.state(),before);assert.deepEqual(f.effects,[]);
 });
 
-test('patient may acknowledge a virtual visit before the doctor records a final diagnosis',async()=>{
+test('patient cannot acknowledge before doctor confirmation and rejection changes no clinical state',async()=>{
   const f=fixture();Object.assign(f.state().row,{status:'confirmed',scheduledAt:new Date(f.now-1000)});
-  const ehrLifecycle={ready:async()=>{throw Error('Patient-first acknowledgment must not require a final diagnosis');}} as unknown as import('../src/eda/modules/appointment/ehr-lifecycle.js').EhrLifecycle;
-  const result=await createAppointmentModule(f.pool,{...f.owners,ehrLifecycle},()=>f.now).complete(f.actor('complete','patient'),f.id,f.meta(),{expectedVersion:0});
-  assert.equal(result.status,'confirmed');assert.ok(f.state().row.patientConfirmedAt);assert.equal(f.state().row.doctorConfirmedAt,null);
+  const before=structuredClone(f.state());let calls=0;
+  const ehrLifecycle={ready:async()=>{calls++;}} as unknown as import('../src/eda/modules/appointment/ehr-lifecycle.js').EhrLifecycle;
+  await assert.rejects(createAppointmentModule(f.pool,{...f.owners,ehrLifecycle},()=>f.now).complete(f.actor('complete','patient'),f.id,f.meta(),{expectedVersion:0}),{code:'APPOINTMENT_DOCTOR_CONFIRMATION_REQUIRED'});
+  assert.deepEqual(f.state(),before);assert.equal(calls,0);assert.deepEqual(f.effects,[]);
+});
+
+test('doctor then patient completes once while legacy early acknowledgments remain valid',async()=>{
+ for(const legacy of [false,true]){
+  const f=fixture();Object.assign(f.state().row,{status:'confirmed',scheduledAt:new Date(f.now-1000),patientConfirmedAt:legacy?new Date(f.now-500):null});
+  const module=f.module(true);const doctor=await module.complete(f.actor('complete'),f.id,f.meta(),{expectedVersion:0});
+  if(legacy){assert.equal(doctor.status,'completed');continue;}
+  assert.equal(doctor.status,'confirmed');assert.ok(f.state().row.doctorConfirmedAt);assert.equal(f.state().row.patientConfirmedAt,null);
+  const meta=f.meta(),actor=f.actor('complete','patient'),input={expectedVersion:doctor.version};
+  const result=await module.complete(actor,f.id,meta,input);assert.equal(result.status,'completed');
+  const saved=structuredClone(f.state());assert.deepEqual(await module.complete(actor,f.id,meta,input),result);assert.deepEqual(f.state(),saved);
+  await assert.rejects(module.complete(actor,f.id,meta,{expectedVersion:result.version}),{code:'COMMAND_REPLAY_CONFLICT'});
+ }
+});
+
+test('automatic completion requires doctor confirmation at the unchanged deadline',()=>{
+ const f=fixture();Object.assign(f.state().row,{status:'confirmed',completionDeadlineAt:new Date(f.now-1)});
+ assert.equal(completionDue(f.state().row,f.now),false);f.state().row.doctorConfirmedAt=new Date(f.now-1000);
+ assert.equal(completionDue(f.state().row,f.now),true);assert.equal(completionDue(f.state().row,f.now-2),false);
 });
 
 
@@ -657,4 +677,32 @@ test('overdue pending rejection commits once even after expiry processing',async
  const meta=f.meta(),actor=f.actor('reject');const result=await f.module().reject(actor,f.id,meta,{expectedVersion:0,reason:'Overdue request'});
  assert.equal(result.status,'rejected');assert.equal(f.state().logs.length,1);
  assert.deepEqual(await f.module().reject(actor,f.id,meta,{expectedVersion:0,reason:'Overdue request'}),result);assert.equal(f.state().logs.length,1);
+});
+
+test('maintenance leaves unconfirmed doctor visits unresolved while preserving legitimate expiry',async()=>{
+ const f=fixture();Object.assign(f.state().row,{status:'confirmed',scheduledAt:new Date(f.now-3*86400000),proposedEndAt:new Date(f.now-2*86400000),completionDeadlineAt:new Date(f.now-1)});
+ await createAppointmentMaintenance(f.pool,f.owners,undefined,()=>f.now).lifecycle();
+ assert.equal(f.state().row.status,'confirmed');assert.equal(f.state().row.doctorConfirmedAt,null);
+ assert.equal(f.effects.includes('complete'),false);assert.equal(f.state().events.some(e=>e.eventType==='vital.appointment.completed'),false);
+});
+
+test('completion denies forged acknowledgment fields foreign actors and stale versions without writes',async()=>{
+ for(const scenario of ['forged','foreign','stale'] as const){
+  const f=fixture();Object.assign(f.state().row,{status:'confirmed',scheduledAt:new Date(f.now-1000)});const before=structuredClone(f.state()),actor=f.actor('complete','patient');
+  if(scenario==='foreign')actor.authId=randomUUID();
+  await assert.rejects(f.module(true).complete(actor,f.id,f.meta(),scenario==='forged'?{expectedVersion:0,doctorConfirmedAt:new Date(f.now).toISOString()}:{expectedVersion:scenario==='stale'?999:0}));
+  assert.deepEqual(f.state(),before);assert.deepEqual(f.effects,[]);
+ }
+});
+
+test('demo F2F outcome gates remain doctor owned idempotent and booking only',async()=>{
+ const saved={...process.env};try{
+  process.env.APP_ENV='staging';process.env.VITAL_APPOINTMENT_DEMO_ENABLED='true';process.env.VITAL_DEMO_COMPLETION_START_ENABLED='false';process.env.VITAL_DEMO_NO_SHOW_TIME_ENABLED='false';
+  for(const kind of ['complete','no-show'] as const){
+   const f=fixture();Object.assign(f.state().row,{status:'confirmed',consultationType:'in_person'});
+   const actor=f.actor(kind),meta=f.meta();const invoke=()=>kind==='complete'?f.module().complete(actor,f.id,meta,{expectedVersion:0}):f.module().noShow(actor,f.id,meta,{expectedVersion:0});
+   const result=await invoke();assert.equal(result.status,kind==='complete'?'completed':'no_show');assert.deepEqual(await invoke(),result);assert.equal(f.effects.length,0);assert.equal(f.billingInserts.length,0);
+  }
+  const patient=fixture();Object.assign(patient.state().row,{status:'confirmed',consultationType:'in_person'});await assert.rejects(patient.module().noShow(patient.actor('no-show','patient'),patient.id,patient.meta(),{expectedVersion:0}),statusIs(403));assert.equal(patient.state().row.status,'confirmed');
+ }finally{for(const key of Object.keys(process.env))if(!(key in saved))delete process.env[key];Object.assign(process.env,saved);}
 });

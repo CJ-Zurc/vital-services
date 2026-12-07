@@ -21,19 +21,19 @@ test('clinical and multilingual text stays readable while known names are redact
  assert.deepEqual(reviewIntake({severity:7,additionalNotes:'Jane has pain'},['Jane Example']),{severity:7,additionalNotes:'[Patient] has pain'});
 });
 
-function harness(){
+function harness(overrides:NodeJS.ProcessEnv={}){
  const now=Date.parse('2026-10-28T02:00:00Z');
  const row={id:'62d63529-bec8-4b76-b50f-f96670002fb6',patientId:'patient',doctorId:'doctor',patientAuthId:'33333333-3333-4333-8333-333333333333',doctorAuthId:'44444444-4444-4444-8444-444444444444',version:2,status:'confirmed',scheduledAt:new Date(now),proposedEndAt:new Date(now+3600000),slotEndsAt:null,completionDeadlineAt:null,doctorConfirmedAt:null,paperworkLockedAt:null,billingLineageId:'lineage',associationVersion:1} as AppointmentRow;
  const a={appointmentId:row.id,patientId:row.patientId,doctorId:row.doctorId,reference:'7K4M9Q2R',generation:1,attempts:0,consumedAt:null,grantedAt:null,grantUntil:null,revokedAt:null,digest:null as string|null,ciphertext:null as unknown};
  const secret=accessCrypto(env).issue(accessBinding(a as never));Object.assign(a,secret);const code=accessCrypto(env).retrieve(a.ciphertext,accessBinding(a as never));let committed=false;const attempts:string[]=[];const commands=new Map<string,unknown>();const pending={clinical:false};
- const db={async query(sql:string,args:unknown[]=[]){if(sql.startsWith('SELECT action,'))return{rows:commands.has(String(args[1]))?[commands.get(String(args[1]))]:[],rowCount:commands.has(String(args[1]))?1:0};
+ const db={async query(sql:string,args:unknown[]=[]){if(sql.startsWith('SELECT 1 FROM records_episode_grants'))return{rows:[],rowCount:0};if(sql.startsWith('SELECT action,'))return{rows:commands.has(String(args[1]))?[commands.get(String(args[1]))]:[],rowCount:commands.has(String(args[1]))?1:0};
  if(sql.startsWith('INSERT INTO command_operations'))commands.set(String(args[2]),{action:'appointment.access.reissue',resourceId:args[3],requestHash:args[4],result:JSON.parse(String(args[5]))});
  if(sql.startsWith('SELECT id FROM records_workflows'))return{rows:pending.clinical?[{id:'pending'}]:[],rowCount:pending.clinical?1:0};
  if(sql.startsWith('UPDATE appointment_access SET "grantedAt"=NULL'))a.grantedAt=null;
 if(sql.includes("kind='reissue'")&&sql.includes('COUNT(*)'))return{rows:[{n:attempts.filter(x=>x==='reissue').length}]};if(sql.includes('INSERT INTO appointment_access_attempts'))attempts.push(sql.includes("'reissue'")?'reissue':'redeem');if(sql.startsWith('UPDATE appointment_access SET \"patientId\"'))Object.assign(a,{patientId:args[1],doctorId:args[2],consumedAt:null,generation:args[3],digest:args[4],ciphertext:JSON.parse(String(args[5])),attempts:0});if(sql==='COMMIT')committed=true;if(sql.includes('SELECT * FROM appointment_access'))return{rows:[structuredClone(a)]};if(sql.includes('SELECT accepted'))return{rows:[{accepted:true}]};if(sql.includes('SELECT 1 FROM appointment_payment'))return{rows:[{}],rowCount:1};if(sql.includes('SELECT * FROM appointment_payment'))return{rows:[{paymentId:'payment',sourceVersion:1,status:'paid',reviewRequired:false,billingLineageId:'lineage',associationVersion:1}],rowCount:1};if(sql.includes('FILTER(WHERE'))return{rows:[{doctor:attempts.filter(x=>x==='redeem').length,booking:attempts.filter(x=>x==='redeem').length}]};if(sql.includes('attempts=attempts+1'))a.attempts++;if(sql.includes('"consumedAt"=NOW()'))Object.assign(a,{consumedAt:new Date(now),grantedAt:new Date(now)});return{rows:[],rowCount:1};},release(){}};
  const pool={connect:async()=>db} as unknown as Pool;
  const actor={authId:row.doctorAuthId,correlationId:'55555555-5555-4555-8555-555555555555',role:'doctor',scopes:['appointments.access.redeem'],resource:row.id} as Actor;
- return{service:createAppointmentAccess(pool,async()=>row,env,()=>now,{verifyPaid:async()=>{}}),row,a,actor,code,pending,committed:()=>committed};
+ return{service:createAppointmentAccess(pool,async()=>row,{...env,...overrides},()=>now,{verifyPaid:async()=>{}}),row,a,actor,code,pending,committed:()=>committed};
 }
 test('incorrect attempts are committed and the fifth locks the generation',async()=>{const h=harness();const wrong=h.code==='000000'?'111111':'000000';for(let i=0;i<5;i++){const result=await h.service.execute(h.actor,h.row.id,'redeem',{code:wrong,generation:1,expectedVersion:2});assert.equal(result.state,i===4?'locked':'review_only');}assert.equal(h.a.attempts,5);assert.equal(h.committed(),true);await assert.rejects(()=>h.service.execute(h.actor,h.row.id,'redeem',{code:h.code,generation:1,expectedVersion:2}),{code:'APPOINTMENT_CODE_LOCKED'});});
 test('a successful redemption consumes the code and prevents replay',async()=>{const h=harness();assert.equal((await h.service.execute(h.actor,h.row.id,'redeem',{code:h.code,generation:1,expectedVersion:2})).state,'unlocked');await assert.rejects(()=>h.service.execute(h.actor,h.row.id,'redeem',{code:h.code,generation:1,expectedVersion:2}),{code:'APPOINTMENT_CODE_ALREADY_USED'});});
@@ -90,4 +90,14 @@ test("replacement rejects stale inputs, prepared clinical work, withdrawal and c
  h.pending.clinical=true;await assert.rejects(()=>h.service.execute(patient,h.row.id,"reissue",{generation:1,expectedVersion:2},meta),{code:"RECORDS_APPOINTMENT_TRANSITION_PENDING"});
  h.pending.clinical=false;Object.assign(h.a,{revokedAt:new Date()});
  await assert.rejects(()=>h.service.execute(patient,h.row.id,"reissue",{generation:1,expectedVersion:2},meta),{code:"APPOINTMENT_ACCESS_INELIGIBLE"});
+});
+
+test('demo code window permits early redemption only with the assigned doctor valid code and paid visit',async()=>{
+ const overrides={APP_ENV:'staging',VITAL_APPOINTMENT_DEMO_ENABLED:'true',VITAL_DEMO_CODE_WINDOW_ENABLED:'false'};
+ const early=harness(overrides);early.row.scheduledAt=new Date(early.row.scheduledAt.getTime()+3*3600000);
+ assert.equal((await early.service.execute(early.actor,early.row.id,'redeem',{code:early.code,generation:1,expectedVersion:2})).state,'unlocked');
+ const denied=harness({...overrides,VITAL_DEMO_CODE_WINDOW_ENABLED:'true'});denied.row.scheduledAt=new Date(denied.row.scheduledAt.getTime()+3*3600000);
+ await assert.rejects(denied.service.execute(denied.actor,denied.row.id,'redeem',{code:denied.code,generation:1,expectedVersion:2}),{code:'APPOINTMENT_CODE_OUTSIDE_WINDOW'});
+ const wrong=harness(overrides);await assert.rejects(wrong.service.execute({...wrong.actor,authId:'foreign'},wrong.row.id,'redeem',{code:wrong.code,generation:1,expectedVersion:2}),{code:'APPOINTMENT_ACCESS_OWNER_DENIED'});
+ const cancelled=harness(overrides);cancelled.row.status='cancelled';await assert.rejects(cancelled.service.execute(cancelled.actor,cancelled.row.id,'redeem',{code:cancelled.code,generation:1,expectedVersion:2}),{code:'APPOINTMENT_ACCESS_INELIGIBLE'});
 });

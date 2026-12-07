@@ -1,3 +1,4 @@
+import {appointmentTiming} from './timing-policy.js';
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import type { PaymentModule } from "../../http/payment-router.js";
@@ -7,16 +8,18 @@ import { requestHash } from "../../infrastructure/security.js";
 import { requestOrAppointmentExpired, appointmentFactData, effectiveCompletionDeadline, type AppointmentOwners } from "./appointment-contracts.js";
 import { appointmentTransition, lockAppointment, resolveOpenProposals } from "./appointment.js";
 
-export function completionDue(row:{scheduledAt:Date;proposedEndAt:Date|null;slotEndsAt:Date|null;completionDeadlineAt:Date|null;consultationType?:string},now:number){
-  return row.consultationType!=='in_person'&&effectiveCompletionDeadline(row).getTime()<=now;
+export function completionDue(row:{scheduledAt:Date;proposedEndAt:Date|null;slotEndsAt:Date|null;completionDeadlineAt:Date|null;consultationType?:string;doctorConfirmedAt?:Date|null},now:number){
+  return appointmentTiming().enabled.AUTO_COMPLETION&&row.consultationType!=='in_person'&&Boolean(row.doctorConfirmedAt)&&effectiveCompletionDeadline(row).getTime()<=now;
 }
 export function createAppointmentMaintenance(core:Pool,owners:AppointmentOwners,payment:PaymentModule|undefined,clock=Date.now){
   async function lifecycle(){
     if(!owners.records)return{processed:0,blocked:"RECORDS_OWNER_UNAVAILABLE"};
+    const timing=appointmentTiming();
+    if(!timing.enabled.AUTO_COMPLETION&&!timing.enabled.AUTO_EXPIRY)return{processed:0,blocked:null};
     const candidates=(await core.query<{id:string}>(`SELECT a.id FROM appointments a LEFT JOIN schedules s ON s.id=a."scheduleSlotId"
       WHERE NOT(a.\"consultationType\"='in_person' AND a.status='confirmed') AND a.status IN ('pending','approved','confirmed','pending_patient_confirmation') AND a."reviewHold"=false AND a.status<>'in_review' AND a."maintenanceDueAt"<=NOW() AND (
-        (a.status='confirmed' AND COALESCE(a."completionDeadlineAt",COALESCE(a."proposedEndAt",a."scheduledAt")+INTERVAL '48 hours')<=NOW()) OR
-        (a."expiryProcessedAt" IS NULL AND CASE WHEN a.status IN ('pending','pending_patient_confirmation') THEN a."scheduledAt" AT TIME ZONE 'UTC' ELSE COALESCE((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila',a."proposedEndAt",a."scheduledAt") END<=NOW()))
+        (${timing.enabled.AUTO_COMPLETION} AND a.status='confirmed' AND a."doctorConfirmedAt" IS NOT NULL AND COALESCE(a."completionDeadlineAt",COALESCE(a."proposedEndAt",a."scheduledAt")+INTERVAL '48 hours')<=NOW()) OR
+        (${timing.enabled.AUTO_EXPIRY} AND a."expiryProcessedAt" IS NULL AND CASE WHEN a.status IN ('pending','pending_patient_confirmation') THEN CASE WHEN ${timing.enabled.REQUEST_CUTOFF} THEN (a."scheduledAt" AT TIME ZONE 'UTC')+INTERVAL '${timing.minutes.REQUEST_GRACE} minutes' ELSE 'infinity'::timestamptz END ELSE COALESCE((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila',a."proposedEndAt",a."scheduledAt") END<=NOW()))
       ORDER BY a."maintenanceDueAt",a.id LIMIT 20`)).rows;
     let processed=0;
     for(const candidate of candidates){const tx=await core.connect();try{
@@ -39,7 +42,7 @@ export function createAppointmentMaintenance(core:Pool,owners:AppointmentOwners,
           await tx.query('UPDATE appointments SET "recordsBlockCode"=$2 WHERE id=$1',[row.id,error.code]);await tx.query("COMMIT");continue;}throw error;}
         await tx.query('UPDATE appointments SET "completedAt"=$2,"autoCompletedAt"=$2,"paperworkLockedAt"=COALESCE("paperworkLockedAt",$2) WHERE id=$1',[row.id,new Date(clock())]);
         const receipt=await appointmentTransition(tx,row,'completed',null,operationId,operationId);logId=receipt.logId;committedAt=receipt.changedAt;kind='complete';if(owners.ehrLifecycle)await owners.ehrLifecycle.enqueue(tx,row);
-      }else if(['pending','approved','confirmed','pending_patient_confirmation'].includes(row.status)&&requestOrAppointmentExpired(row,clock())){
+      }else if(appointmentTiming().enabled.AUTO_EXPIRY&&['pending','approved','confirmed','pending_patient_confirmation'].includes(row.status)&&requestOrAppointmentExpired(row,clock())){
         await owners.records.apply(tx,row,"expire",{operationId,beforeState:row.status,afterState:row.sourceAppointmentId?'rejected':row.status,effectiveAt:new Date(clock())});committedAt=new Date(clock());logId=randomUUID();kind='expire';
         const prior=row.status;
         const terminal=row.sourceAppointmentId?'rejected':row.status;

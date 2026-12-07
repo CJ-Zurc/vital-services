@@ -28,3 +28,16 @@ export async function captureSymptomEvidence(db:PoolClient,id:string,draft:{id:s
  await db.query('INSERT INTO ai_symptom_evidence("submissionId","protectedEvidence",outcome,comparable,corrected,"recognizedCount","modelVersions") VALUES($1,$2,$3,$4,$5,$6,$7)',[id,JSON.stringify(crypto.encrypt(evidence,id)),outcome,comparable,summary.corrected,summary.recognizedCount,JSON.stringify(original?.versions??{})]);
  for(const fact of summary.facts)await db.query('INSERT INTO ai_symptom_facts("submissionId","conceptId",name,action) VALUES($1,$2,$3,$4)',[id,fact.conceptId,fact.name,fact.action]);
 }
+
+// Finalize only the pending original background evidence, once. Legacy reviews and
+// completed originals are never replaced by retries or later reprocessing.
+export async function finalizeBackgroundEvidence(db:PoolClient,id:string,runId:string,original:Analysis|null,outcome:'succeeded'|'failed',environment:NodeJS.ProcessEnv=process.env){
+ const row=(await db.query('SELECT * FROM ai_symptom_evidence WHERE "submissionId"=$1 FOR UPDATE',[id])).rows[0];
+ if(!row||row.outcome!=='pending'||row.reviewStatus!=='not_patient_reviewed'||row.originalRunId!==runId)return;
+ const crypto=intakeCrypto(environment),pending=crypto.decrypt(row.protectedEvidence,id) as {schemaVersion?:number;reviewStatus?:string;intakeVersion?:number;originalIntake?:unknown;sourceHash?:string};
+ if(pending.schemaVersion!==2||pending.reviewStatus!=='not_patient_reviewed')return;
+ const summary=symptomFacts(original?.concepts??[],null);
+ const evidence={schemaVersion:2,reviewStatus:'not_patient_reviewed',intakeVersion:pending.intakeVersion??0,originalIntake:pending.originalIntake,sourceHash:pending.sourceHash,analysisRunId:runId,outcome,originalAnalysis:original,originalReviewList:original?.concepts??null,finalReviewedList:null};
+ await db.query('UPDATE ai_symptom_evidence SET "protectedEvidence"=$2,outcome=$3,"recognizedCount"=$4,"modelVersions"=$5 WHERE "submissionId"=$1',[id,JSON.stringify(crypto.encrypt(evidence,id)),outcome,summary.recognizedCount,JSON.stringify(original?.versions??{})]);
+ for(const f of summary.facts)await db.query('INSERT INTO ai_symptom_facts("submissionId","conceptId",name,action) VALUES($1,$2,$3,$4)',[id,f.conceptId,f.name,f.action]);
+}
