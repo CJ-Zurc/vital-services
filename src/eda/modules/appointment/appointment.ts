@@ -559,6 +559,7 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
         await appointmentNotification(tx,row,actor,meta.operationId,"appointment_completed",row.patientAuthId);
         return{id,version:row.version,status:row.status,operationStatus:"completed"};
       }
+      if(actor.role==='patient'&&!row.doctorConfirmedAt&&!row.patientConfirmedAt)fail(409,'APPOINTMENT_DOCTOR_CONFIRMATION_REQUIRED');
       if(row.status==='confirmed'&&(actor.role==='doctor'?row.doctorConfirmedAt:row.patientConfirmedAt))return{id,version:row.version,status:row.status,operationStatus:"completed"};
       const records=requireOwner(owners.records,"records");const financial=requireOwner(owners.financial,"financial");const projection=(await tx.query('SELECT * FROM appointment_payment_projections WHERE "appointmentId"=$1',[id])).rows[0];
       if(row.status!=="confirmed"||row.scheduledAt.getTime()>clock()||!projection||projection.status!=="paid"||projection.reviewRequired||projection.billingLineageId!==row.billingLineageId||projection.associationVersion!==row.associationVersion)fail(409,"APPOINTMENT_COMPLETION_INVALID");
