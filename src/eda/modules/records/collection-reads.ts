@@ -1,3 +1,4 @@
+import {patientSummaries} from './patient-summaries.js';
 import {appointmentTiming} from '../appointment/timing-policy.js';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -15,11 +16,13 @@ export function createRecordsCollections(pool:Pool,owners:Owners,clock=Date.now)
   return{
     async patients(actor:Actor,input:unknown={}){
       doctor(actor);const owner=await owners.authorize(actor,'patients.read',actor.authId);
-      const result=await page<{id:string;patientId:string;authId:string;ehrPatientId:string|null}>(actor,'records:patients',{},input,
+      if(input&&typeof input==='object'&&'summary' in input){const result=await patientSummaries(pool,actor,owner.userId,input,clock);if((await owners.authorize(actor,'patients.read',actor.authId)).userId!==owner.userId)throw new DomainError(409,'RECORDS_READ_SNAPSHOT_CHANGED','Owner changed.');return result;}
+      const selected=z.object({patientId:z.uuid().optional(),...readPageInput}).strict().parse(input);
+      const result=await page<{id:string;patientId:string;authId:string;ehrPatientId:string|null}>(actor,'records:patients',{patientId:selected.patientId??null},{limit:selected.limit,cursor:selected.cursor},
         `SELECT DISTINCT p."userId" AS id,p."userId" AS "patientId",p."authId",p."ehrPatientId" FROM records_episode_grants g JOIN vital_patients p ON p."userId"=g."patientId"
-        WHERE g."doctorId"=$1 AND (g."snapshotId" IS NOT NULL OR (g.status='live' AND EXISTS(SELECT 1 FROM appointment_access ax JOIN appointments ap ON ap.id=ax."appointmentId" WHERE ax."appointmentId"=g."appointmentId" AND ax."grantedAt" IS NOT NULL AND ax."revokedAt" IS NULL AND (ax."grantUntil">NOW() OR ${!appointmentTiming().enabled.PAPERWORK_DEADLINE}) AND g.status='live' AND g."frozenSnapshotId" IS NULL AND ap.status='confirmed' AND ap."paperworkLockedAt" IS NULL AND ap."doctorConfirmedAt" IS NULL))) AND COALESCE((SELECT c.accepted FROM consent_records c WHERE c."patientId"=g."patientId"
+        WHERE g."doctorId"=$1 AND ($2::text IS NULL OR p."userId"=$2) AND (g."snapshotId" IS NOT NULL OR (g.status='live' AND EXISTS(SELECT 1 FROM appointment_access ax JOIN appointments ap ON ap.id=ax."appointmentId" WHERE ax."appointmentId"=g."appointmentId" AND ax."grantedAt" IS NOT NULL AND ax."revokedAt" IS NULL AND (ax."grantUntil">NOW() OR ${!appointmentTiming().enabled.PAPERWORK_DEADLINE}) AND g.status='live' AND g."frozenSnapshotId" IS NULL AND ap.status='confirmed' AND ap."paperworkLockedAt" IS NULL AND ap."doctorConfirmedAt" IS NULL))) AND COALESCE((SELECT c.accepted FROM consent_records c WHERE c."patientId"=g."patientId"
           AND c."consentType"='medical_record' AND (c."appointmentId" IS NULL OR c."appointmentId"=g."appointmentId") ORDER BY c."consentedAt" DESC,c.id DESC LIMIT 1),false)`,
-        [owner.userId],[{key:'id',direction:'ASC',cast:'text'}]);
+        [owner.userId,selected.patientId??null],[{key:'id',direction:'ASC',cast:'text'}]);
       if((await owners.authorize(actor,'patients.read',actor.authId)).userId!==owner.userId)throw new DomainError(409,'RECORDS_READ_SNAPSHOT_CHANGED','Owner changed.');
       return{items:result.items.map(({id:_id,...row})=>row),meta:result.meta};
     },
