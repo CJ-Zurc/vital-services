@@ -1,5 +1,3 @@
-import {appointmentSummaries} from './list-summaries.js';
-import {doctorCalendar} from './calendar-reads.js';
 import {appointmentTiming} from './timing-policy.js';
 import {completionPermissions} from './completion-permissions.js';
 import {directoryGeneration as patientDirectoryGeneration} from '../profile/patient-directory.js';
@@ -27,7 +25,7 @@ const filters = z.object({status:z.enum([...states,'all','expired']).optional(),
 const active = ['pending','approved','confirmed','pending_patient_confirmation'];
 const label = (type:string) => type==='both'?'Virtual or In-Person':type==='in_person'?'In-Person':'Virtual';
 interface SlotBooking {id:string;status:string;consultationType:string;patientId:string}
-export interface SlotRow {id:string;version:number;slotDate:string;startTime:string;endTime:string;consultationType:string;isPublished:boolean;appointments:SlotBooking[];pendingCount?:number;bookedCount?:number}
+interface SlotRow {id:string;version:number;slotDate:string;startTime:string;endTime:string;consultationType:string;isPublished:boolean;appointments:SlotBooking[];pendingCount?:number;bookedCount?:number}
 interface CalendarFields {slotDate:string|null;startTime:string|null;endTime:string|null}
 interface RelatedRow extends CalendarFields {id:string;status:string;sourceAppointmentId:string|null;followUpOfAppointmentId:string|null;scheduledAt:Date;proposedEndAt:Date|null;updatedAt:Date;cancellationReason:string|null;statusLogs:{note:string|null;changedAt:string}[]}
 interface ReadRow extends AppointmentRow,CalendarFields {hasPendingCompletionProposal?:boolean;specialty:string|null;followUpOfAppointmentId:string|null;cancellationReason:string|null;rejectionReason:string|null;createdAt:Date;updatedAt:Date;autoCompletedAt:Date|null;chiefComplaint:string|null;opqrst:unknown;sessionStartedAt:Date|null;sessionEndedAt:Date|null;ownRating:number|null;ratingVersion?:number;ratingSubmittedAt:Date|null;ratingPaymentEligible:boolean}
@@ -74,33 +72,26 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       AND a."patientId"=$3 AND a."doctorId"=$4 AND $5::boolean`,values:[row.id,row.sourceAppointmentId,row.patientId,row.doctorId,visible],
       order:[{key:'updatedAt',direction:'DESC',cast:'timestamp'},{key:'id',direction:'ASC',cast:'text'}]});
   }
-  async function calendarRevision(doctorId:string,range:{dateFrom?:string;dateTo?:string}={}) {
+  async function calendarRevision(doctorId:string) {
     const row=(await pool.query<{revision:string}>(`SELECT md5(jsonb_build_array(
       (SELECT row_to_json(d) FROM vital_doctors d WHERE d."userId"=$1),
-      (SELECT COALESCE(string_agg(s.id||':'||s.version::text,',' ORDER BY s.id),'') FROM schedules s WHERE s."doctorId"=$1
-        AND ($2::date IS NULL OR s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END>$2::date) AND ($3::date IS NULL OR s."slotDate"<$3::date+1)),
-      (SELECT COALESCE(string_agg(row_to_json(b)::text,',' ORDER BY b.id),'') FROM doctor_date_blocks b WHERE b.doctor_id=$1
-        AND ($2::date IS NULL OR b.end_date>=$2::date) AND ($3::date IS NULL OR b.start_date<=$3::date)),
-      (SELECT COALESCE(string_agg(a.id||':'||a.version::text,',' ORDER BY a.id),'') FROM appointments a LEFT JOIN schedules s ON s.id=a."scheduleSlotId" WHERE a."doctorId"=$1
-        AND ($2::date IS NULL OR COALESCE((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila',a."proposedEndAt" AT TIME ZONE 'UTC',a."scheduledAt" AT TIME ZONE 'UTC')>($2::date::timestamp AT TIME ZONE 'Asia/Manila'))
-        AND ($3::date IS NULL OR (a."scheduledAt" AT TIME ZONE 'UTC')<(($3::date+1)::timestamp AT TIME ZONE 'Asia/Manila')))
-      )::text) AS revision`,[doctorId,range.dateFrom??null,range.dateTo??null])).rows[0];
+      (SELECT COALESCE(string_agg(s.id||':'||s.version::text,',' ORDER BY s.id),'') FROM schedules s WHERE s."doctorId"=$1),
+      (SELECT COALESCE(string_agg(row_to_json(b)::text,',' ORDER BY b.id),'') FROM doctor_date_blocks b WHERE b.doctor_id=$1),
+      (SELECT COALESCE(string_agg(a.id||':'||a.version::text,',' ORDER BY a.id),'') FROM appointments a WHERE a."doctorId"=$1)
+      )::text) AS revision`,[doctorId])).rows[0];
     return row!.revision;
   }
   async function slots(actor:Actor,doctorId:string,input:unknown={},publicView=false) {
-    const query=z.object({...readPageInput,dateFrom:dateOnly.optional(),dateTo:dateOnly.optional(),availableOnly:z.literal('true').optional(),consultationType:z.enum(['virtual','in_person']).optional()}).strict().refine(v=>!v.dateFrom||!v.dateTo||v.dateFrom<=v.dateTo).parse(input),page=prepareReadPage(actor,'schedules:'+doctorId,{publicView,dateFrom:query.dateFrom??null,dateTo:query.dateTo??null,availableOnly:query.availableOnly??null,consultationType:query.consultationType??null},query,clock),revision=await calendarRevision(doctorId,query);
+    const query=z.object({...readPageInput,dateFrom:dateOnly.optional(),dateTo:dateOnly.optional()}).strict().refine(v=>!v.dateFrom||!v.dateTo||v.dateFrom<=v.dateTo).parse(input),page=prepareReadPage(actor,'schedules:'+doctorId,{publicView,dateFrom:query.dateFrom??null,dateTo:query.dateTo??null},query,clock),revision=await calendarRevision(doctorId);
     const result=await readCollectionPage<SlotRow>(pool,page,{sql:`SELECT s.id,s.version,s."slotDate"::text,s."startTime"::text,s."endTime"::text,s."consultationType",s."isPublished",
       '[]'::jsonb AS appointments,
       (SELECT COUNT(*)::int FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status IN ('approved','confirmed')) AS "bookedCount",
       (SELECT COUNT(*)::int FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status='pending') AS "pendingCount",
       $3::text AS "calendarRevision"
-      FROM schedules s WHERE s."doctorId"=$1 AND (NOT $4::boolean OR s."isPublished" OR EXISTS(SELECT 1 FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status::text=ANY($2::text[]))) AND ($5::date IS NULL OR s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END > $5::date) AND ($6::date IS NULL OR s."slotDate"<$6::date+1)
-      AND ($8::text IS NULL OR s."consultationType"::text IN ($8,'both'))
-      AND (NOT $7::boolean OR s."isPublished" AND ((s."slotDate"+s."startTime") AT TIME ZONE 'Asia/Manila')>$10::timestamptz
-        AND NOT EXISTS(SELECT 1 FROM appointments a WHERE a."scheduleSlotId"=s.id AND (a.status IN ('approved','confirmed') OR a.status='pending' AND a."patientId"=(SELECT "userId" FROM vital_patients WHERE "authId"=$9))))`,
-      values:[doctorId,publicView?['approved','confirmed']:active,revision,publicView,query.dateFrom??null,query.dateTo??null,query.availableOnly==='true',query.consultationType??null,actor.authId,new Date(page.at)],
+      FROM schedules s WHERE s."doctorId"=$1 AND (NOT $4::boolean OR s."isPublished" OR EXISTS(SELECT 1 FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status::text=ANY($2::text[]))) AND ($5::date IS NULL OR s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END > $5::date) AND ($6::date IS NULL OR s."slotDate"<$6::date+1)`,
+      values:[doctorId,publicView?['approved','confirmed']:active,revision,publicView,query.dateFrom??null,query.dateTo??null],
       order:[{key:'slotDate',direction:'ASC',cast:'date'},{key:'startTime',direction:'ASC',cast:'time'},{key:'id',direction:'ASC',cast:'text'}]});
-    if(await calendarRevision(doctorId,query)!==revision)throw new DomainError(409,'APPOINTMENT_READ_SNAPSHOT_CHANGED','Calendar changed during composition.');
+    if(await calendarRevision(doctorId)!==revision)throw new DomainError(409,'APPOINTMENT_READ_SNAPSHOT_CHANGED','Calendar changed during composition.');
     return {items:result.items.map(slot=>serializeReadSlot(slot,page.at,publicView)),meta:{...result.meta,calendarRevision:revision}};
   }
   async function blocksPage(actor:Actor,doctorId:string,input:unknown={},future=false) {
@@ -236,13 +227,11 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       relationships:relationshipVisibility.get(row.id)===true&&'relationshipsRevision' in row&&row.relationshipsRevision!=='d41d8cd98f00b204e9800998ecf8427e'}]))};
   }
   return {
-    async list(actor:Actor,input:unknown={}){if(input&&typeof input==='object'&&'summary' in input)return appointmentSummaries(pool,actor,input,false,clock);return list(actor,input);},
-    async listRequests(actor:Actor,input:unknown={}){if(input&&typeof input==='object'&&'summary' in input)return appointmentSummaries(pool,actor,input,true,clock);const result=await list(actor,input,true);return {requests:result.appointments,meta:result.meta,children:result.children};},
-    async streamRequests(actor:Actor){
-      requireScope(actor,'appointments.requests.read',actor.authId);const doctor=await membership(pool,actor,'doctor');
-      const row=(await pool.query<{revision:string}>(`SELECT md5(COALESCE(string_agg(id||':'||version::text,',' ORDER BY id),'')) AS revision FROM appointments WHERE "doctorId"=$1 AND status='pending'`,[doctor.userId])).rows[0]!;
-      await membership(pool,actor,'doctor');return{contractVersion:2 as const,doctorAuthId:actor.authId,revision:row.revision};
-    },
+    async list(actor:Actor,input:unknown={}){return list(actor,input);},
+    async listRequests(actor:Actor,input:unknown={}){const result=await list(actor,input,true);return {requests:result.appointments,meta:result.meta,children:result.children};},
+    async streamRequests(actor:Actor){const requests=await collectReadPages(async input=>{
+      const result=await list(actor,input,true,false,undefined,true);return {items:result.appointments,meta:result.meta};
+    },1024*1024);return {requests};},
     history:(actor:Actor,id:string,input:unknown={})=>historyPage(actor,id,input),
     async relationships(actor:Actor,id:string,input:unknown={}){
       const row=await authorizeItem(actor,id),source=(await pool.query<{sourceAppointmentId:string|null}>('SELECT "sourceAppointmentId" FROM appointments WHERE id=$1',[id])).rows[0]!;
@@ -306,7 +295,7 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       }
       await membership(pool,actor,'patient');return {doctors:results,meta:doctors.meta};
     },
-    async schedules(actor:Actor,input:unknown={}){if(input&&typeof input==='object'&&'view' in input)return doctorCalendar(pool,actor,input,clock);requireScope(actor,'appointments.schedule.read',actor.authId);const d=await membership(pool,actor,'doctor');
+    async schedules(actor:Actor,input:unknown={}){requireScope(actor,'appointments.schedule.read',actor.authId);const d=await membership(pool,actor,'doctor');
       const qr=(await pool.query('SELECT EXISTS(SELECT 1 FROM doctor_qr_codes WHERE "doctorId"=$1 AND "isActive"=true) AS active',[d.userId])).rows[0];
       const result=await slots(actor,d.userId,input);await membership(pool,actor,'doctor');
       return {doctor:{specialty:d.specialty??null,availabilityType:d.availabilityType??null,hasActivePaymentQr:qr.active},slots:result.items,meta:result.meta};},
@@ -331,16 +320,8 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
   }
   async function availability(actor:Actor,id:string,input:unknown={}){
     z.uuid().parse(id);requireScope(actor,'appointments.discovery.read',id);await membership(pool,actor,'patient');
-    const query=z.object({...readPageInput,limit:z.coerce.number().int().min(1).max(50).default(20),view:z.enum(['calendar','page']).optional(),availableOnly:z.literal('true').optional(),consultationType:z.enum(['virtual','in_person']).optional(),dateFrom:dateOnly.optional(),dateTo:dateOnly.optional(),collection:z.enum(['slots','dateBlocks']).default('slots')}).strict().parse(input),doctor=await doctorDetails(id);
-    if(query.view&&(!query.dateFrom||!query.dateTo||query.dateFrom>query.dateTo||Date.parse(query.dateTo)-Date.parse(query.dateFrom)>=31*86400000))throw new DomainError(400,'APPOINTMENT_CALENDAR_RANGE_INVALID','Choose one calendar month.');
-    if(query.view==='calendar'){
-      const days=(await pool.query(`SELECT GREATEST(s."slotDate",$2::date)::text AS date,CASE WHEN ((s."slotDate"+s."startTime") AT TIME ZONE 'Asia/Manila')<=$5 THEN 'expired'
-        WHEN EXISTS(SELECT 1 FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status IN ('approved','confirmed')) THEN 'booked'
-        WHEN EXISTS(SELECT 1 FROM appointments a JOIN vital_patients p ON p."userId"=a."patientId" WHERE a."scheduleSlotId"=s.id AND a.status='pending' AND p."authId"=$4) THEN 'pending' ELSE 'available' END AS status,COUNT(*)::int AS count
-        FROM schedules s WHERE s."doctorId"=$1 AND s."isPublished" AND s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END>$2::date AND s."slotDate"<$3::date+1 GROUP BY 1,2 ORDER BY 1,2`,[id,query.dateFrom,query.dateTo,actor.authId,new Date(clock())])).rows;
-      await membership(pool,actor,'patient');return{view:'calendar' as const,doctor,days,dateBlocks:[]};
-    }
-    const pageArgs={limit:query.limit,...(query.availableOnly?{availableOnly:query.availableOnly}:{}),...(query.consultationType?{consultationType:query.consultationType}:{}),...(query.cursor?{cursor:query.cursor}:{}),...(query.dateFrom?{dateFrom:query.dateFrom}:{}),...(query.dateTo?{dateTo:query.dateTo}:{})};
+    const query=z.object({...readPageInput,collection:z.enum(['slots','dateBlocks']).default('slots')}).strict().parse(input),doctor=await doctorDetails(id);
+    const pageArgs={limit:query.limit,...(query.cursor?{cursor:query.cursor}:{})};
     if(query.collection==='dateBlocks'){
       const result=await blocksPage(actor,id,pageArgs,true);await membership(pool,actor,'patient');
       return {doctor,slots:[],dateBlocks:[],meta:result.meta,collection:query.collection};
@@ -351,9 +332,9 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       const isBlocked=false;
       calendar.push({...s,hasOwnPendingRequest:ownPending.has(s.id),isBlocked,isSelectable:s.isSelectable&&!isBlocked&&!ownPending.has(s.id)});
     }
-    if(await calendarRevision(id,pageArgs)!==result.meta.calendarRevision)throw new DomainError(409,'APPOINTMENT_READ_SNAPSHOT_CHANGED','Calendar changed during composition.');
+    if(await calendarRevision(id)!==result.meta.calendarRevision)throw new DomainError(409,'APPOINTMENT_READ_SNAPSHOT_CHANGED','Calendar changed during composition.');
     await membership(pool,actor,'patient');return {doctor,slots:calendar,dateBlocks:[],meta:result.meta,collection:query.collection};
   }
 }
 export type AppointmentReads=ReturnType<typeof createAppointmentReads>;
-export type AppointmentReadSnapshot=Extract<Awaited<ReturnType<AppointmentReads['listRequests']>>,{requests:unknown}>['requests'][number];
+export type AppointmentReadSnapshot=Awaited<ReturnType<AppointmentReads['listRequests']>>['requests'][number];

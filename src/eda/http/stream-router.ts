@@ -6,7 +6,7 @@ import type { ChangeFeed } from '../infrastructure/change-feed.js';
 export type StreamOwners = {
   feed: ChangeFeed;
   authorizeMessage: (actor: Actor, appointmentId: string) => Promise<void>;
-  requests?: (actor: Actor) => Promise<{ requests: unknown[] }|{contractVersion:2;doctorAuthId:string;revision:string}>;
+  requests?: (actor: Actor) => Promise<{ requests: unknown[] }>;
 };
 export function streamLifetime(expiresAt: number, now = Date.now()) {
   const duration = Math.min(55_000, expiresAt * 1000 - now - 1000);
