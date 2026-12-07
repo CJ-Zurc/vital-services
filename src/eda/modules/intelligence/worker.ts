@@ -1,3 +1,4 @@
+import {finalizeBackgroundEvidence} from './symptom-evidence.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { analysisSchema,hasCurrentNormalization,intakePayloadSchema,type Concept,FEATURE_VERSION } from './contracts.js';
@@ -68,7 +69,12 @@ export function intelligenceWorker(pool:Pool,environment:NodeJS.ProcessEnv=proce
           }else{
             const overrides:Concept[]=(row.concepts??[]).filter((c:Concept)=>c.method==='corrected'||c.method==='selected');
             const ids=new Set(overrides.map(c=>c.id));const concepts:Concept[]=row.concepts!==null&&row.processedHash===null?row.concepts:[...result.concepts.filter(c=>!ids.has(c.id)),...overrides];
-            await pool.query('UPDATE ai_submissions SET analysis=$3,features=$4,status=\'completed\',"processedHash"="sourceHash" WHERE id=$1 AND "intakeVersion"=$2',[row.id,job.sourceVersion,JSON.stringify({versions:result.versions,flags:result.flags}),JSON.stringify(derivedFeatures(payload,concepts,row.ageYears))]);
+            const db=await pool.connect();try{await db.query('BEGIN');
+              const lease=await db.query('SELECT id FROM ai_jobs WHERE id=$1 AND "leaseOwner"=$2 AND status=\'running\' AND "leaseUntil">NOW() FOR UPDATE',[job.id,owner]);
+              if(!lease.rowCount)throw Error('AI_LEASE_LOST');
+            await db.query('UPDATE ai_submissions SET analysis=$3,features=$4,status=\'completed\',"processedHash"="sourceHash" WHERE id=$1 AND "intakeVersion"=$2',[row.id,job.sourceVersion,JSON.stringify({versions:result.versions,flags:result.flags}),JSON.stringify(derivedFeatures(payload,concepts,row.ageYears))]);
+              await finalizeBackgroundEvidence(db,row.id,job.id,result,'succeeded',environment);await db.query('COMMIT');
+            }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
           }
         }
         await pool.query('UPDATE ai_jobs SET status=\'completed\',"completedAt"=NOW(),"leaseUntil"=NULL WHERE id=$1 AND "leaseOwner"=$2',[job.id,owner]);
@@ -78,6 +84,11 @@ export function intelligenceWorker(pool:Pool,environment:NodeJS.ProcessEnv=proce
         }
         await pool.query('UPDATE ai_jobs SET status=CASE WHEN attempts>=3 THEN \'failed\' ELSE \'pending\' END,"leaseUntil"=NULL,"availableAt"=NOW()+INTERVAL \'10 seconds\',"errorCode"=\'AI_PROCESSING_UNAVAILABLE\' WHERE id=$1 AND "leaseOwner"=$2',[job.id,owner]);
         if(job.kind==='interactive'&&job.analysisRunId&&job.attempts>=3)await pool.query(`UPDATE ai_analysis_runs SET outcome='failed' WHERE id=$1 AND outcome='pending' AND EXISTS(SELECT 1 FROM ai_jobs WHERE id=$2 AND "leaseOwner"=$3)`,[job.analysisRunId,job.id,owner]);
+        if(job.kind==='submission'&&job.attempts>=3){const db=await pool.connect();try{await db.query('BEGIN');
+          const lease=await db.query('SELECT id FROM ai_jobs WHERE id=$1 AND "leaseOwner"=$2 FOR UPDATE',[job.id,owner]);
+          if(lease.rowCount)await finalizeBackgroundEvidence(db,job.resourceId,job.id,null,'failed',environment);
+          await db.query('COMMIT');
+        }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}}
         if(job.kind==='submission')await pool.query('UPDATE ai_submissions SET status=CASE WHEN $3>=3 THEN \'failed\' ELSE \'pending\' END WHERE id=$1 AND "intakeVersion"=$2',[job.resourceId,job.sourceVersion,job.attempts]);
       }
       return true;

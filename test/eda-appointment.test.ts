@@ -694,3 +694,15 @@ test('completion denies forged acknowledgment fields foreign actors and stale ve
   assert.deepEqual(f.state(),before);assert.deepEqual(f.effects,[]);
  }
 });
+
+test('demo F2F outcome gates remain doctor owned idempotent and booking only',async()=>{
+ const saved={...process.env};try{
+  process.env.APP_ENV='staging';process.env.VITAL_APPOINTMENT_DEMO_ENABLED='true';process.env.VITAL_DEMO_COMPLETION_START_ENABLED='false';process.env.VITAL_DEMO_NO_SHOW_TIME_ENABLED='false';
+  for(const kind of ['complete','no-show'] as const){
+   const f=fixture();Object.assign(f.state().row,{status:'confirmed',consultationType:'in_person'});
+   const actor=f.actor(kind),meta=f.meta();const invoke=()=>kind==='complete'?f.module().complete(actor,f.id,meta,{expectedVersion:0}):f.module().noShow(actor,f.id,meta,{expectedVersion:0});
+   const result=await invoke();assert.equal(result.status,kind==='complete'?'completed':'no_show');assert.deepEqual(await invoke(),result);assert.equal(f.effects.length,0);assert.equal(f.billingInserts.length,0);
+  }
+  const patient=fixture();Object.assign(patient.state().row,{status:'confirmed',consultationType:'in_person'});await assert.rejects(patient.module().noShow(patient.actor('no-show','patient'),patient.id,patient.meta(),{expectedVersion:0}),statusIs(403));assert.equal(patient.state().row.status,'confirmed');
+ }finally{for(const key of Object.keys(process.env))if(!(key in saved))delete process.env[key];Object.assign(process.env,saved);}
+});

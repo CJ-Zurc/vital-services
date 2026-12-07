@@ -81,3 +81,14 @@ test('retired intake-brief endpoints require assigned doctor authority and never
  }
  assert.equal(calls.some(sql=>/^(INSERT|UPDATE|DELETE)/.test(sql)),false);
 });
+
+test('ordinary patient interactive analysis and correction writes are retired without jobs while raw drafts remain separate',async()=>{
+ const authId=randomUUID(),calls:string[]=[];
+ const pool={query:async(sql:string)=>{calls.push(sql);return{rows:[{}],rowCount:1};}} as unknown as Pool;
+ const module=createIntelligence(pool,{...keys,VITAL_AI_ENABLED:'true',VITAL_AI_PATIENT_ENABLED:'true'});
+ for(const action of ['intakes/analyze','intakes/status','intakes/confirm']){
+  const actor:Actor={authId,role:'patient',serviceId:'vital-web',resource:authId,scopes:['ai.'+action],correlationId:randomUUID(),isSuperAdmin:false};
+  await assert.rejects(module.execute(actor,action,{}),{code:'AI_PATIENT_REVIEW_RETIRED'});
+ }
+ assert.ok(calls.every(sql=>sql.startsWith('SELECT 1 FROM vital_patients')));
+});

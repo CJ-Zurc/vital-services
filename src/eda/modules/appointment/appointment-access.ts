@@ -1,3 +1,4 @@
+import {appointmentTiming,paperworkExpired} from './timing-policy.js';
 import { securityIntent } from '../audit/runtime.js';
 import { copyOperationalBrief } from './appointment-summary.js';
 import { assertRecordsIdle,currentPaid } from '../records/authorization.js';
@@ -38,8 +39,9 @@ export async function revokeAppointmentAccess(db:DB,id:string){await db.query('U
 export async function hasLiveAppointmentAccess(db:DB,row:AppointmentRow,now=Date.now()){
   if(row.consultationType==="in_person")return false;
   const a=await accessRow(db,row.id);
+  if(appointmentTiming().demo&&(await db.query(`SELECT 1 FROM records_episode_grants WHERE "appointmentId"=$1 AND (status<>'live' OR "frozenSnapshotId" IS NOT NULL)`,[row.id])).rowCount)return false;
   const consent=(await db.query(`SELECT accepted FROM consent_records WHERE "patientId"=$1 AND "consentType"='medical_record' AND ("appointmentId" IS NULL OR "appointmentId"=$2) ORDER BY "consentedAt" DESC,id DESC LIMIT 1`,[row.patientId,row.id])).rows[0];
-  return Boolean(consent?.accepted&&a&&a.patientId===row.patientId&&a.doctorId===row.doctorId&&a.grantedAt&&!a.revokedAt&&a.grantUntil&&a.grantUntil.getTime()>now&&row.status==='confirmed'&&!row.paperworkLockedAt&&!row.doctorConfirmedAt&&effectiveCompletionDeadline(row).getTime()>now);
+  return Boolean(consent?.accepted&&a&&a.patientId===row.patientId&&a.doctorId===row.doctorId&&a.grantedAt&&!a.revokedAt&&a.grantUntil&&!paperworkExpired(a.grantUntil,now)&&row.status==='confirmed'&&!row.paperworkLockedAt&&!row.doctorConfirmedAt&&!paperworkExpired(effectiveCompletionDeadline(row),now));
 }
 export async function requireLiveAppointmentAccess(db:DB,row:AppointmentRow,now=Date.now()){if(!await hasLiveAppointmentAccess(db,row,now))deny(403,'APPOINTMENT_CODE_REQUIRED');}
 export async function appointmentAccessState(db:DB,row:AppointmentRow,now=Date.now()){
@@ -50,7 +52,7 @@ export async function appointmentAccessState(db:DB,row:AppointmentRow,now=Date.n
      reference:a?displayReference(a.reference):'Patient #Unavailable',generation:0,ageYears:a?.ageYears??null,sex:a?.sex??null,identityUnlocked};
  }
  const a=await accessRow(db,row.id),live=await hasLiveAppointmentAccess(db,row,now);
- const closed=['cancelled','rejected','rescheduled','completed'].includes(row.status)||row.paperworkLockedAt||row.doctorConfirmedAt||effectiveCompletionDeadline(row).getTime()<=now;
+ const closed=['cancelled','rejected','rescheduled','completed'].includes(row.status)||row.paperworkLockedAt||row.doctorConfirmedAt||paperworkExpired(effectiveCompletionDeadline(row),now);
  const state=live?'unlocked':closed||a?.revokedAt?(a?.grantedAt?'historical_only':'locked'):a&&a.attempts>=5?'locked':row.status==='confirmed'&&a?.digest?'unlock_available':'review_only';
  return{contractVersion:2 as const,appointmentVersion:row.version,state,reference:a?displayReference(a.reference):'Patient #Unavailable',generation:a?.generation??0,ageYears:a?.ageYears??null,sex:a?.sex??null,identityUnlocked:live};
 }
@@ -78,9 +80,10 @@ export function createAppointmentAccess(pool:Pool,read:(db:DB,id:string,lock?:bo
    }
    const consent=(await db.query(`SELECT accepted FROM consent_records WHERE "patientId"=$1 AND "consentType"='medical_record' AND ("appointmentId" IS NULL OR "appointmentId"=$2) ORDER BY "consentedAt" DESC,id DESC LIMIT 1`,[row.patientId,id])).rows[0];
    if(!consent?.accepted||a.revokedAt||!['approved','confirmed'].includes(row.status))deny(403,'APPOINTMENT_ACCESS_INELIGIBLE');
+   if(appointmentTiming(environment).demo&&(await db.query(`SELECT 1 FROM records_episode_grants WHERE "appointmentId"=$1 AND (status IN ('historical','revoked') OR "frozenSnapshotId" IS NOT NULL)`,[id])).rowCount)deny(403,'RECORDS_EPISODE_ACCESS_DENIED');
    if(action==='code'||action==='reissue'){
     if(actor.role!=='patient')deny(403,'APPOINTMENT_ACCESS_PATIENT_REQUIRED');
-    if(action==='code'&&(a.consumedAt||a.grantedAt)||effectiveCompletionDeadline(row).getTime()<=clock())deny(409,'APPOINTMENT_ACCESS_ALREADY_USED');
+    if(action==='code'&&(a.consumedAt||a.grantedAt)||paperworkExpired(effectiveCompletionDeadline(row),clock()))deny(409,'APPOINTMENT_ACCESS_ALREADY_USED');
     let replay=false;
     if(action==='reissue'&&meta){
       const old=(await db.query('SELECT action,"resourceId","requestHash",result FROM command_operations WHERE "actorId"=$1 AND "operationId"=$2',[actor.authId,meta.operationId])).rows[0];
@@ -95,7 +98,7 @@ export function createAppointmentAccess(pool:Pool,read:(db:DB,id:string,lock?:bo
      if((await db.query(`SELECT id FROM records_workflows WHERE "appointmentId"=$1 AND state='prepared' AND "expiresAt">NOW() LIMIT 1`,[id])).rowCount)deny(409,'RECORDS_APPOINTMENT_TRANSITION_PENDING');
      if(a.grantedAt||a.consumedAt){
       const end=row.slotEndsAt??row.proposedEndAt??row.scheduledAt;
-      if(clock()<row.scheduledAt.getTime()-1800000||clock()>end.getTime()+7200000||a.grantUntil&&a.grantUntil.getTime()<=clock())deny(403,'APPOINTMENT_CODE_OUTSIDE_WINDOW');
+      if(appointmentTiming(environment).enabled.CODE_WINDOW&&(clock()<row.scheduledAt.getTime()-appointmentTiming(environment).minutes.CODE_LEAD*60000||clock()>end.getTime()+appointmentTiming(environment).minutes.CODE_GRACE*60000)||a.grantUntil&&paperworkExpired(a.grantUntil,clock()))deny(403,'APPOINTMENT_CODE_OUTSIDE_WINDOW');
       await currentPaid(db,row,financial);
      }
 
@@ -116,12 +119,12 @@ export function createAppointmentAccess(pool:Pool,read:(db:DB,id:string,lock?:bo
    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['appointment-access-doctor:'+row.doctorId]);
    if(input.expectedVersion!==row.version||input.generation!==a.generation)deny(409,'APPOINTMENT_CODE_STALE');
    if(a.consumedAt)deny(409,'APPOINTMENT_CODE_ALREADY_USED');
-   if(a.grantUntil&&a.grantUntil.getTime()<=clock())deny(403,'APPOINTMENT_CODE_OUTSIDE_WINDOW');
+   if(a.grantUntil&&paperworkExpired(a.grantUntil,clock()))deny(403,'APPOINTMENT_CODE_OUTSIDE_WINDOW');
    if(a.attempts>=5)deny(423,'APPOINTMENT_CODE_LOCKED');
    const end=row.slotEndsAt??row.proposedEndAt??row.scheduledAt;
-   if(clock()<row.scheduledAt.getTime()-1800000||clock()>end.getTime()+7200000)deny(403,'APPOINTMENT_CODE_OUTSIDE_WINDOW');
+   if(appointmentTiming(environment).enabled.CODE_WINDOW&&(clock()<row.scheduledAt.getTime()-appointmentTiming(environment).minutes.CODE_LEAD*60000||clock()>end.getTime()+appointmentTiming(environment).minutes.CODE_GRACE*60000))deny(403,'APPOINTMENT_CODE_OUTSIDE_WINDOW');
    const paid=(await db.query(`SELECT 1 FROM appointment_payment_projections WHERE "appointmentId"=$1 AND status='paid' AND NOT "reviewRequired" AND "billingLineageId"=$2 AND "associationVersion"=$3`,[id,row.billingLineageId,row.associationVersion])).rowCount;
-   if(row.status!=='confirmed'||!paid||row.paperworkLockedAt||row.doctorConfirmedAt||effectiveCompletionDeadline(row).getTime()<=clock())deny(403,'APPOINTMENT_CODE_PAYMENT_REQUIRED');
+   if(row.status!=='confirmed'||!paid||row.paperworkLockedAt||row.doctorConfirmedAt||paperworkExpired(effectiveCompletionDeadline(row),clock()))deny(403,'APPOINTMENT_CODE_PAYMENT_REQUIRED');
    await assertRecordsIdle(db,row);await currentPaid(db,row,financial);
    const rate=(await db.query(`SELECT COUNT(*) FILTER(WHERE "doctorId"=$2)::int AS doctor,COUNT(*) FILTER(WHERE "appointmentId"=$1)::int AS booking FROM appointment_access_attempts WHERE kind='redeem' AND "createdAt">NOW()-INTERVAL '1 hour' AND ("appointmentId"=$1 OR "doctorId"=$2)`,[id,row.doctorId])).rows[0];
    if(rate.doctor>=30||rate.booking>=10)deny(429,'APPOINTMENT_CODE_RATE_LIMIT');

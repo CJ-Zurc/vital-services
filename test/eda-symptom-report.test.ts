@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {Pool,PoolClient} from 'pg';
 import {randomUUID} from 'node:crypto';
-import {symptomFacts,captureSymptomEvidence} from '../src/eda/modules/intelligence/symptom-evidence.js';
+import {symptomFacts,captureSymptomEvidence,finalizeBackgroundEvidence} from '../src/eda/modules/intelligence/symptom-evidence.js';
 import {discloseSymptoms,symptomCsv,symptomReport,symptomRange,type RawSymptomReport} from '../src/eda/modules/intelligence/symptom-report.js';
 import {intakeCrypto} from '../src/eda/modules/intelligence/crypto.js';
 import type {Concept} from '../src/eda/modules/intelligence/contracts.js';
@@ -27,9 +27,9 @@ test('symptom report aggregates on one readonly snapshot and CSV uses the same d
  const calls:string[]=[];const data=raw();data.facts[0].name='=HYPERLINK("unsafe")';
  const db={query:async(sql:string)=>{calls.push(sql);return{rows:sql.includes('AS "noMatch"')?[{date:'2026-12-01',...data.totals}]:sql.includes('GREATEST($1::date')?data.series:sql.includes('FROM ai_symptom_facts')?data.facts:sql.includes('SELECT DISTINCT')?[{modelVersions:{model:'test'}}]:[]};},release(){}};
  const pool={connect:async()=>db} as unknown as Pool;
- const report=await symptomReport(pool,{from:'2026-12-01',to:'2026-12-01',interval:'weekly',view:'corrections'});
+ const report=await symptomReport(pool,{from:'2026-12-01',to:'2026-12-01',interval:'weekly',view:'recognition'});
  assert.equal(report.totals.analyzed,20);assert.ok(calls[0].includes('REPEATABLE READ READ ONLY'));assert.ok(calls.some(s=>s.includes("date_trunc('week'")));assert.equal(calls.at(-1),'COMMIT');
- const csv=symptomCsv(report);assert.match(csv,/'=HYPERLINK/);assert.match(csv,/Correction rate/);assert.doesNotMatch(csv,/patientId|appointmentId|chiefComplaint/);
+ const csv=symptomCsv(report);assert.match(csv,/'=HYPERLINK/);assert.doesNotMatch(csv,/Correction rate|Additions|Removals|Status changes/);assert.equal(report.contractVersion,2);assert.doesNotMatch(csv,/patientId|appointmentId|chiefComplaint/);
  assert.equal(symptomRange.safeParse({from:'2026-12-03',to:'2026-12-01'}).success,false);
  assert.equal(symptomRange.safeParse({from:'2025-01-01',to:'2026-12-01'}).success,false);
 });
@@ -42,4 +42,17 @@ test('booking evidence encrypts pinned originals and never substitutes a later a
  const saved=crypto.decrypt(JSON.parse(String(evidence.args[1])),id) as {originalAnalysis:unknown;finalReviewedList:Concept[]};assert.deepEqual(saved.originalAnalysis,original);assert.equal(saved.finalReviewedList[0].assertion,'denied');assert.equal(evidence.args[3],true);assert.equal(evidence.args[4],true);
  writes.length=0;await captureSymptomEvidence(db,id,{id:draftId,version:2,confirmedRunId:runId,confirmedOutcome:'pending'},[],environment);assert.equal(writes.some(w=>w.sql.startsWith('SELECT')),false);assert.equal(writes[0].args[3],false);
  const missing={query:async()=>({rows:[]})} as unknown as PoolClient;await assert.rejects(captureSymptomEvidence(missing,id,{id:draftId,version:2,confirmedRunId:runId,confirmedOutcome:'succeeded'},[],environment),{code:'AI_ANALYSIS_RUN_CHANGED'});
+});
+
+test('background originals finalize once without patient review and preserve legacy evidence',async()=>{
+ const id=randomUUID(),crypto=intakeCrypto(environment),writes:{sql:string;args:unknown[]}[]=[];
+ let row={outcome:'pending',reviewStatus:'not_patient_reviewed',originalRunId:'run',protectedEvidence:crypto.encrypt({schemaVersion:2,reviewStatus:'not_patient_reviewed'},id)};
+ const db={query:async(sql:string,args:unknown[])=>{if(sql.startsWith('SELECT'))return{rows:[row]};writes.push({sql,args});if(sql.startsWith('UPDATE'))row={...row,outcome:String(args[2]),protectedEvidence:JSON.parse(String(args[1]))};return{rows:[],rowCount:1};}} as unknown as PoolClient;
+ const original={concepts:[c,c],versions:{normalization:'symptom-normalization-v2',model:'original'},candidates:[],flags:[]};
+ await finalizeBackgroundEvidence(db,id,'run',original,'succeeded',environment);
+ const saved=crypto.decrypt(row.protectedEvidence,id) as {reviewStatus:string;finalReviewedList:unknown;originalAnalysis:unknown};
+ assert.equal(saved.reviewStatus,'not_patient_reviewed');assert.equal(saved.finalReviewedList,null);assert.deepEqual(saved.originalAnalysis,original);
+ assert.equal(writes.filter(w=>w.sql.startsWith('INSERT INTO ai_symptom_facts')).length,1);
+ const count=writes.length;await finalizeBackgroundEvidence(db,id,'another',null,'failed',environment);assert.equal(writes.length,count);
+ row={outcome:'pending',reviewStatus:'historical',originalRunId:'run',protectedEvidence:crypto.encrypt({schemaVersion:1},id)};await finalizeBackgroundEvidence(db,id,'legacy',original,'succeeded',environment);assert.equal(writes.length,count);
 });

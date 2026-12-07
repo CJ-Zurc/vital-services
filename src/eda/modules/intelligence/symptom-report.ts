@@ -1,3 +1,4 @@
+import {DomainError} from '../../contracts/actor.js';
 import {z} from 'zod';
 import type {Pool,PoolClient} from 'pg';
 import {reportingBucket} from './reporting-buckets.js';
@@ -40,16 +41,20 @@ async function aggregate(db:PoolClient,range:z.infer<typeof symptomRange>):Promi
 export async function symptomReport(pool:Pool,input:Record<string,unknown>){
  const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
  const range=symptomRange.parse({from:new Date(Date.parse(today+'T00:00:00Z')-29*86400000).toISOString().slice(0,10),to:today,...input});
+ if(range.view==='corrections')throw new DomainError(410,'AI_CORRECTION_REPORT_RETIRED','Patient correction reporting has been retired.');
  const db=await pool.connect();try{await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');await db.query("SET LOCAL statement_timeout='15s'");
-  const raw=await aggregate(db,range);const data={contractVersion:1,view:range.view,range:{from:range.from,to:range.to},interval:range.interval,population:'Submitted bookings; original text detection and patient review differences',recognitionSource:'nlp_present_only',correctionBaseline:'complete_original_review_list',availability:raw.totals.submissions===0?'empty':raw.totals.legacy===raw.totals.submissions?'legacy_only':'available',modelVersions:raw.versions,...discloseSymptoms(raw)};
+  const raw=await aggregate(db,range);const disclosure=discloseSymptoms(raw);
+  const {comparable,corrected,...totals}=disclosure.totals;void comparable;void corrected;
+  const {correctionRate,additions,removals,changes,...recognition}=disclosure;void correctionRate;void additions;void removals;void changes;
+  const data={contractVersion:2,view:range.view,range:{from:range.from,to:range.to},interval:range.interval,population:'Submitted bookings; original text detection, without patient review',recognitionSource:'nlp_present_only',reviewStatus:'not_patient_reviewed',availability:raw.totals.submissions===0?'empty':raw.totals.legacy===raw.totals.submissions?'legacy_only':'available',modelVersions:raw.versions,...recognition,totals};
   await db.query('COMMIT');return data;
  }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
 }
 export function symptomCsv(data:Awaited<ReturnType<typeof symptomReport>>){
  const cell=(value:unknown)=>{const text=value===null?'Hidden for Privacy':String(value);return '"'+(/^[\s]*[=+@-]/.test(text)?"'"+text:text).replaceAll('"','""')+'"';};
- const rows:unknown[][]=[['Symptom Recognition and Patient Corrections Report'],['From',data.range.from,'To',data.range.to,'Interval',data.interval],['Population',data.population],['Recognition','Text-detected NLP present assertions only; manually selected main symptom excluded'],['Corrections','Full original review list compared with final patient-reviewed list'],['Privacy','Counts 1–4 and complementary values withheld; both sections share the same policy'],['Availability',data.availability],['Model versions',JSON.stringify(data.modelVersions)],['Clinical interpretation','Patient edits are review differences, not clinical accuracy'],['Section','Metric','Count or rate']];
- for(const [name,value] of Object.entries(data.totals))rows.push(['Totals',name,value]);rows.push(['Recognition','Coverage',data.coverage],['Corrections','Correction rate',data.correctionRate],['Definition','Recognized symptom percentage','Count / successfully analyzed bookings, including zero matches'],['Definition','Correction rate','Corrected bookings / comparable bookings']);
- rows.push(['Section','Symptom','Count','Percentage']);for(const [section,items] of [['Recognition',data.recognized],['Additions',data.additions],['Removals',data.removals],['Status changes',data.changes]] as const)for(const r of items)rows.push([section,r.name,r.count,r.percentage]);
+ const rows:unknown[][]=[['Text-Detected Symptoms Report'],['From',data.range.from,'To',data.range.to,'Interval',data.interval],['Population',data.population],['Recognition','Text-detected NLP present assertions only; manually selected main symptom excluded'],['Privacy','Counts 1–4 and complementary values withheld'],['Availability',data.availability],['Model versions',JSON.stringify(data.modelVersions)],['Clinical interpretation','Supplementary symptom recognition, not a diagnosis'],['Section','Metric','Count or rate']];
+ for(const [name,value] of Object.entries(data.totals))rows.push(['Totals',name,value]);rows.push(['Recognition','Coverage',data.coverage],['Definition','Recognized symptom percentage','Count / successfully analyzed bookings, including zero matches']);
+ rows.push(['Section','Symptom','Count','Percentage']);for(const r of data.recognized)rows.push(['Recognition',r.name,r.count,r.percentage]);
  rows.push(['Trend','Bucket start','Submissions','Analyzed']);for(const r of data.series)rows.push(['Trend',r.date,r.submissions,r.analyzed]);
  return rows.map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';
 }

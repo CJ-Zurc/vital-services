@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {completionPermissions} from '../src/eda/modules/appointment/completion-permissions.js';
 const now=Date.now(),row={status:'confirmed',consultationType:'virtual',scheduledAt:new Date(now-1000),proposedEndAt:new Date(now+1000),completionDeadlineAt:new Date(now+86400000),doctorConfirmedAt:null as Date|null,patientConfirmedAt:null as Date|null,paperworkLockedAt:null as Date|null};
 test('role-specific completion permissions require doctor first without granting clinical access',()=>{
- assert.deepEqual(completionPermissions(row,'patient',true,false,now),{canConfirmDone:false,awaitingDoctorCompletion:true});
+ const permissions=completionPermissions(row,'patient',true,false,now);assert.equal(permissions.canConfirmDone,false);assert.equal(permissions.awaitingDoctorCompletion,true);assert.equal(permissions.timing.demo,false);
  assert.equal(completionPermissions(row,'doctor',true,false,now).canConfirmDone,true);
  const acknowledged={...row,doctorConfirmedAt:new Date(now-1),paperworkLockedAt:new Date(now-1)};
  assert.equal(completionPermissions(acknowledged,'patient',true,false,now).canConfirmDone,true);

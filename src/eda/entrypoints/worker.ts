@@ -1,9 +1,12 @@
+import {appointmentTiming} from '../modules/appointment/timing-policy.js';
 import {createPatientDirectoryWorker} from '../modules/profile/patient-directory.js';
 import {createDoctorDirectoryWorker} from '../modules/profile/doctor-directory.js';
 import {createPortalIdentityLookup} from '../modules/portal-integrations/portal-integrations-runtime.js';
 import { observeDelivery } from '../infrastructure/observation.js';
 import { deliverNativeDisputes, reconcileNativeDisputes } from '../modules/appointment/dispute-delivery.js';
 import "dotenv/config";
+const effectiveAppointmentTiming=appointmentTiming(); // Validate before opening runtime resources.
+console.info(JSON.stringify({event:'vital.appointment.timing',policy:effectiveAppointmentTiming}));
 import { setTimeout as sleep } from "node:timers/promises";
 import { createDatabases } from "../infrastructure/databases.js";
 import { connectBroker, consumeEvents } from "../infrastructure/broker.js";

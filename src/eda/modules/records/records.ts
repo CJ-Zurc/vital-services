@@ -1,3 +1,4 @@
+import {clinicalCutoff} from '../appointment/timing-policy.js';
 import {certificateConsultationDate} from './certificate-date.js';
 import { savedVisitComplaint } from './visit-complaint.js';
 import { episodeEvidence } from './episode-evidence.js';
@@ -120,7 +121,7 @@ export function createRecordsModule(pool:Pool,config:RecordsConfig,clock=Date.no
           recordsDenied(409,"RECORDS_WORKFLOW_STALE");
         await eligibility(tx,actor,row,w.recovery);const p=await patient(tx,row.patientId,true);if(p.ehrPatientId!==w.ehrPatientId)recordsDenied(409,"RECORDS_EHR_LINK_CHANGED");
         const evidence=verifyEhrEvidence(input.receipt,config.evidence,{kind:"snapshot",workflowId:w.id,actorAuthId:actor.authId,patientId:w.ehrPatientId,caseId:w.ehrCaseId,payloadHash:clinicalHash(input.payload)},Math.floor(clock()/1000));
-        const cutoff=new Date(Math.min(clock(),paperworkDeadline(row).getTime()));
+        const cutoff=clinicalCutoff(paperworkDeadline(row),new Date(clock()));
         const docs=(await tx.query<{id:string;assetId:string;kind:string;protectedPayload:unknown;issuedAt:Date}>(`SELECT id,"assetId",kind,"protectedPayload","issuedAt" FROM records_documents WHERE "patientId"=$1 AND "appointmentId"=$3 AND "issuedAt"<=$2 ORDER BY "issuedAt",id LIMIT 257`,[row.patientId,cutoff,row.id])).rows;
         const files=(await tx.query<{id:string;kind:string;protectedPayload:unknown;createdAt:Date}>(`SELECT id,kind,"protectedPayload","createdAt" FROM records_file_assets WHERE "patientId"=$1 AND "appointmentId"=$3 AND kind='upload' AND state='ready' AND "createdAt"<=$2 ORDER BY "createdAt",id LIMIT 257`,[row.patientId,cutoff,row.id])).rows;
         if(docs.length>256||files.length>256)recordsDenied(413,'RECORDS_EVIDENCE_COLLECTION_LIMIT');
