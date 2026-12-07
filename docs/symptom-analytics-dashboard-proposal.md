@@ -1,3 +1,7 @@
+# v12 superseding decision
+
+Patient AI editing and current correction reporting are retired. Recognition runs in the background after booking; new evidence is not patient-reviewed. Historical correction records remain preserved. See [v12 implementation and rollout](v12-demo-experience.md). The original proposal below is historical context.
+
 # VITAL symptom analytics dashboard proposal
 
 **Status:** Implemented in source on `feat/vital/symptom-recognition-corrections`; verification and deployment acceptance tracked separately in [the implementation guide](symptom-recognition-corrections.md). Add two tabs to the existing admin **Symptom Trends** section. Keep patient corrections available during booking review and preserve the original chief complaint with the booking.

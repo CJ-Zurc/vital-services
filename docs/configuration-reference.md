@@ -454,3 +454,7 @@ See [Xendit setup and lead handoff](xendit-checkout-migration.md) for the primar
 Cards/GCash test checkout, callback authentication, additive persistence and paired
 rollout. Maya callback admission is retired (410). Existing history is preserved;
 refund automation and live activation remain excluded.
+
+## Appointment demo timing
+
+See [v12 timing](v12-demo-experience.md) for validated switches, bounds, walkthrough profile and activation/rollback. API/worker validate before opening resources.

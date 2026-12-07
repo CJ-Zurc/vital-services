@@ -96,3 +96,6 @@ See [Symptom Recognition and Patient Corrections](symptom-recognition-correction
 
 
 V10: overdue pending rejection retains authorization, version and operation locks but is permitted after start; expiry maintenance becomes due at start for requests. New bgh-capstone-v3 PDFs align signing details and certificates carry authenticated retrieval QR links. Historical templates are retained.
+
+
+See [doctor-first completion](doctor-first-completion.md): virtual patient acknowledgment and automatic completion require prior doctor confirmation. Existing early acknowledgments remain valid. Role-specific completion metadata does not grant clinical access.

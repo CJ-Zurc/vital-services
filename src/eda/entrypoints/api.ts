@@ -1,5 +1,8 @@
+import {appointmentTiming} from '../modules/appointment/timing-policy.js';
 import { auditRuntime } from '../modules/audit/runtime.js';
 import "dotenv/config";
+const effectiveAppointmentTiming=appointmentTiming(); // Validate before opening runtime resources.
+console.info(JSON.stringify({event:'vital.appointment.timing',policy:effectiveAppointmentTiming}));
 import { createIntelligence } from '../modules/intelligence/module.js';
 import { readFileSync } from "node:fs";
 import { createServer } from "node:https";

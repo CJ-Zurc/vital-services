@@ -1,3 +1,4 @@
+import {appointmentTiming} from './timing-policy.js';
 import { z } from "zod";
 import { DomainError } from "../../contracts/actor.js";
 import type { PoolClient } from "pg";
@@ -23,10 +24,10 @@ export function appointmentExpired(row: { scheduledAt: Date; proposedEndAt?: Dat
   return (row.slotEndsAt ?? row.proposedEndAt ?? row.scheduledAt).getTime() <= now;
 }
 export function requestOrAppointmentExpired(row:{status?:string;scheduledAt:Date;proposedEndAt?:Date|null;slotEndsAt?:Date|null},now:number){
- return ['pending','pending_patient_confirmation'].includes(row.status??'')?row.scheduledAt.getTime()<=now:appointmentExpired(row,now);
+ return ['pending','pending_patient_confirmation'].includes(row.status??'')?appointmentTiming().enabled.REQUEST_CUTOFF&&row.scheduledAt.getTime()+appointmentTiming().minutes.REQUEST_GRACE*60000<=now:appointmentTiming().enabled.AUTO_EXPIRY&&appointmentExpired(row,now);
 }
 export function effectiveCompletionDeadline(row:{scheduledAt:Date;proposedEndAt:Date|null;completionDeadlineAt:Date|null}) {
-  return row.completionDeadlineAt??new Date((row.proposedEndAt??row.scheduledAt).getTime()+172_800_000);
+  return row.completionDeadlineAt??new Date((row.proposedEndAt??row.scheduledAt).getTime()+2880*60000);
 }
 export const reasonInput = z.object({ expectedVersion: versionSchema, reason: z.string().trim().min(1).max(2000) }).strict();
 export const acknowledgementInput = z.object({ expectedVersion: versionSchema }).strict();

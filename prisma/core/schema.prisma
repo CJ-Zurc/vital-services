@@ -1449,6 +1449,8 @@ model AiAnalysisRun {
  @@map("ai_analysis_runs")
 }
 model AiSymptomEvidence {
+ reviewStatus String @default("historical")
+ originalRunId String? @db.Uuid
  submissionId String @id @db.Uuid
  submission AiSubmission @relation(fields:[submissionId],references:[id],onDelete:Cascade,onUpdate:NoAction)
  protectedEvidence Json

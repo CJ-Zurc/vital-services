@@ -1,3 +1,4 @@
+import {appointmentTiming,paperworkExpired,completionTooEarly} from './timing-policy.js';
 import {appointmentPayloadCrypto} from './access-crypto.js';
 import { disputeRescheduleGrant } from './dispute-reschedule.js';
 import { submitNativeDispute, respondNativeDispute } from './native-dispute.js';
@@ -308,7 +309,8 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
         VALUES($1,$2,$3,$4,$5::"ConsultationType",'pending',$6,$7,$8,NOW(),NOW())`,[id,patient.userId,doctorId,scheduleSlotId,input.consultationType,range.startsAt,range.endsAt,randomUUID()]);
       await tx.query('INSERT INTO pre_consultations (id,"appointmentId","chiefComplaint",opqrst,"isSubmitted","submittedAt") VALUES($1,$2,$3,$4::jsonb,true,NOW())',[randomUUID(),id,input.chiefComplaint,JSON.stringify(input.opqrst)]);
       await saveOperationalBrief(tx,id,input.chiefComplaint,input.opqrst);
-      if(input.intakeReference){if(process.env.VITAL_AI_ENABLED!=='true'||process.env.VITAL_AI_PATIENT_ENABLED!=='true')fail(403,'AI_PATIENT_DISABLED');await consumeIntake(tx,actor,id,input.intakeReference,input.chiefComplaint,input.opqrst);}else if(process.env.VITAL_AI_ENABLED==='true'&&process.env.VITAL_AI_ANALYTICS_ENABLED==='true')await captureBooking(tx,actor,id,input.chiefComplaint,input.opqrst,input.aiAgeYears??null);
+      if(input.intakeReference)fail(410,'AI_PATIENT_REVIEW_RETIRED');
+      if(process.env.VITAL_AI_ENABLED==='true'&&process.env.VITAL_AI_ANALYTICS_ENABLED==='true')await captureBooking(tx,actor,id,input.chiefComplaint,input.opqrst,input.aiAgeYears??null);
       if(input.intakeSessionBinding)await tx.query('DELETE FROM ai_intake_drafts WHERE "patientAuthId"=$1 AND "sessionBinding"=$2',[actor.authId,input.intakeSessionBinding]);
       await tx.query(`INSERT INTO consent_records (id,"patientId","appointmentId","consentType",accepted,"consentedAt") VALUES($1,$2,$3,'medical_record',true,NOW())`,[randomUUID(),patient.userId,id]);
       await saveBookingContact(tx,actor,patient.userId,input.emergencyContact);
@@ -377,7 +379,7 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
         await membership(tx,actor,"doctor");const row=await lockAppointment(tx,id);appointmentOwn(actor,row);
         expected(row,input.expectedVersion);await noTransition(tx,row);await noProposal(tx,row);
         const end=row.slotEndsAt??row.proposedEndAt;
-        if(row.consultationType!=="in_person"||row.status!=="confirmed"||!end||end.getTime()>clock())fail(409,"APPOINTMENT_NO_SHOW_INVALID");
+        if(row.consultationType!=="in_person"||row.status!=="confirmed"||!end||appointmentTiming().enabled.NO_SHOW_TIME&&end.getTime()+appointmentTiming().minutes.NO_SHOW_GRACE*60000>clock())fail(409,"APPOINTMENT_NO_SHOW_INVALID");
         await appointmentTransition(tx,row,"no_show",actor,meta.operationId,actor.correlationId);
         await appointmentNotification(tx,row,actor,meta.operationId,"appointment_expired",row.patientAuthId);
         return{id,version:row.version,status:row.status,operationStatus:"completed"};
@@ -553,20 +555,21 @@ export function createAppointmentModule(pool: Pool, owners: AppointmentOwners = 
       const row=await lockAppointment(tx,id);appointmentOwn(actor,row);expected(row,input.expectedVersion);await noTransition(tx,row);await noProposal(tx,row);
       if(row.consultationType==="in_person"){
         if(actor.role!=="doctor")fail(403,"APPOINTMENT_DOCTOR_REQUIRED");
-        if(row.status!=="confirmed"||row.scheduledAt.getTime()>clock())fail(409,"APPOINTMENT_COMPLETION_INVALID");
+        if(row.status!=="confirmed"||completionTooEarly(row.scheduledAt,clock()))fail(409,"APPOINTMENT_COMPLETION_INVALID");
         await tx.query('UPDATE appointments SET "doctorConfirmedAt"=$2,"completedAt"=$2 WHERE id=$1',[id,new Date(clock())]);
         await appointmentTransition(tx,row,"completed",actor,meta.operationId,actor.correlationId);
         await appointmentNotification(tx,row,actor,meta.operationId,"appointment_completed",row.patientAuthId);
         return{id,version:row.version,status:row.status,operationStatus:"completed"};
       }
+      if(actor.role==='patient'&&!row.doctorConfirmedAt&&!row.patientConfirmedAt)fail(409,'APPOINTMENT_DOCTOR_CONFIRMATION_REQUIRED');
       if(row.status==='confirmed'&&(actor.role==='doctor'?row.doctorConfirmedAt:row.patientConfirmedAt))return{id,version:row.version,status:row.status,operationStatus:"completed"};
       const records=requireOwner(owners.records,"records");const financial=requireOwner(owners.financial,"financial");const projection=(await tx.query('SELECT * FROM appointment_payment_projections WHERE "appointmentId"=$1',[id])).rows[0];
-      if(row.status!=="confirmed"||row.scheduledAt.getTime()>clock()||!projection||projection.status!=="paid"||projection.reviewRequired||projection.billingLineageId!==row.billingLineageId||projection.associationVersion!==row.associationVersion)fail(409,"APPOINTMENT_COMPLETION_INVALID");
+      if(row.status!=="confirmed"||completionTooEarly(row.scheduledAt,clock())||!projection||projection.status!=="paid"||projection.reviewRequired||projection.billingLineageId!==row.billingLineageId||projection.associationVersion!==row.associationVersion)fail(409,"APPOINTMENT_COMPLETION_INVALID");
       if(row.reviewHold)fail(409,"APPOINTMENT_UNDER_DISPUTE_HOLD");
       await financial.verifyPaid(row,projection);
-      if(effectiveCompletionDeadline(row).getTime()<=clock())fail(409,"APPOINTMENT_COMPLETION_DEADLINE");
+      if(paperworkExpired(effectiveCompletionDeadline(row),clock()))fail(409,"APPOINTMENT_COMPLETION_DEADLINE");
       if(owners.ehrLifecycle&&(actor.role==='doctor'||row.doctorConfirmedAt))await owners.ehrLifecycle.ready(tx,row);
-      const deadline=row.completionDeadlineAt??new Date(clock()+172800000);
+      const deadline=row.completionDeadlineAt??new Date(clock()+appointmentTiming().minutes.COMPLETION_WINDOW*60000);
       const context={operationId:meta.operationId,beforeState:row.status,afterState:"confirmed",effectiveAt:new Date(clock()),financialEvidence:projection};
       if(actor.role==="doctor"){
         if(!records.beforeDoctorAcknowledgement)fail(503,"RECORDS_SNAPSHOT_OWNER_UNAVAILABLE");

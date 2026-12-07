@@ -1,3 +1,4 @@
+import {clinicalCutoff,paperworkExpired} from '../appointment/timing-policy.js';
 import type { PoolClient } from "pg";
 import type { AppointmentOwners,AppointmentRow,RecordsTransitionContext } from "../appointment/appointment-contracts.js";
 import { assertPaperwork,medicalConsent,paperworkDeadline,recordsDenied } from "./authorization.js";
@@ -25,13 +26,13 @@ export function createRecordsLifecycle(keyring:RecordsKeyring,clock=Date.now):No
   }
   async function freezeExisting(tx:PoolClient,row:AppointmentRow,effectiveAt:Date){
     const episode=(await tx.query<{snapshotId:string|null;frozenSnapshotId:string|null}>('SELECT "snapshotId","frozenSnapshotId" FROM records_episode_grants WHERE "appointmentId"=$1 FOR UPDATE',[row.id])).rows[0];
-    if(episode?.snapshotId||episode?.frozenSnapshotId)await freeze(tx,row,new Date(Math.min(effectiveAt.getTime(),paperworkDeadline(row).getTime())));
+    if(episode?.snapshotId||episode?.frozenSnapshotId)await freeze(tx,row,clinicalCutoff(paperworkDeadline(row),effectiveAt));
   }
   return {
     async beforeDoctorAcknowledgement(tx,row,context) {
       if(context.beforeState!==row.status||context.afterState!=="confirmed")recordsDenied(409,"RECORDS_TRANSITION_CONTEXT_INVALID");
       assertPaperwork(row,context.effectiveAt.getTime());
-      await medicalConsent(tx,row.patientId,row.id);await freeze(tx,row,new Date(Math.min(context.effectiveAt.getTime(),paperworkDeadline(row).getTime())));
+      await medicalConsent(tx,row.patientId,row.id);await freeze(tx,row,clinicalCutoff(paperworkDeadline(row),context.effectiveAt));
     },
     async apply(tx,row,action,context) {
       if(!context||context.beforeState!==row.status)recordsDenied(503,"RECORDS_TRANSITION_CONTEXT_REQUIRED");
@@ -49,7 +50,7 @@ export function createRecordsLifecycle(keyring:RecordsKeyring,clock=Date.now):No
       }
       if(action==="expire") {
         // Booking expiry must not revoke an independently valid paid clinical window.
-        if(row.status==="confirmed"&&paperworkDeadline(row).getTime()>clock())return;
+        if(row.status==="confirmed"&&!paperworkExpired(paperworkDeadline(row),clock()))return;
         await freezeExisting(tx,row,context.effectiveAt);
         await tx.query(`UPDATE records_episode_grants SET status=CASE WHEN "snapshotId" IS NULL THEN 'revoked' ELSE 'historical' END,
           "paperworkCutoffAt"=COALESCE("paperworkCutoffAt",$2),"updatedAt"=NOW() WHERE "appointmentId"=$1`,[row.id,context.effectiveAt]);

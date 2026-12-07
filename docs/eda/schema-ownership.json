@@ -1,5 +1,5 @@
 {
-  "sourceSchemaSha256": "7ba131a2a7b1747f4be51366a4fce50482c4c209cfcefa4bd4d1df3984a06f34",
+  "sourceSchemaSha256": "94a6569754db58f8fdaf0fc63800163a68b973bf7cfb095b2ad0594e97a03805",
   "models": [
     {
       "model": "VitalUser",

@@ -17,7 +17,7 @@ SELECT format('GRANT SELECT, UPDATE ON TABLE public.xendit_webhook_notifications
 WHERE to_regclass('public.xendit_webhook_notifications') IS NOT NULL
 \gexec
 
--- Immutable symptom evidence: API inserts at booking; worker only reads reports.
+-- Original evidence: API inserts at booking; worker finalizes only pending background runs through the DB guard.
 SELECT format('REVOKE ALL ON TABLE public.%I FROM %I, %I', t, :'api_role', :'worker_role')
 FROM (VALUES ('ai_analysis_runs'),('ai_symptom_evidence'),('ai_symptom_facts')) AS tables(t)
 WHERE to_regclass('public.'||t) IS NOT NULL
@@ -32,4 +32,11 @@ WHERE to_regclass('public.'||t) IS NOT NULL
 \gexec
 SELECT format('GRANT UPDATE(outcome,"protectedAnalysis") ON TABLE public.ai_analysis_runs TO %I',:'worker_role')
 WHERE to_regclass('public.ai_analysis_runs') IS NOT NULL
+\gexec
+
+SELECT format('GRANT UPDATE("protectedEvidence",outcome,"recognizedCount","modelVersions") ON TABLE public.ai_symptom_evidence TO %I',:'worker_role')
+WHERE to_regclass('public.ai_symptom_evidence') IS NOT NULL
+\gexec
+SELECT format('GRANT INSERT ON TABLE public.ai_symptom_facts TO %I',:'worker_role')
+WHERE to_regclass('public.ai_symptom_facts') IS NOT NULL
 \gexec

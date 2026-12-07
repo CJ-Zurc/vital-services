@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {Pool} from 'pg';
-import {captureSymptomEvidence} from '../src/eda/modules/intelligence/symptom-evidence.js';
+import {captureSymptomEvidence,finalizeBackgroundEvidence} from '../src/eda/modules/intelligence/symptom-evidence.js';
 import {symptomReport} from '../src/eda/modules/intelligence/symptom-report.js';
 import type {Analysis} from '../src/eda/modules/intelligence/contracts.js';
 import {intakeCrypto} from '../src/eda/modules/intelligence/crypto.js';
@@ -18,6 +18,7 @@ test('isolated PostgreSQL symptom evidence is immutable atomic unique and report
   await db.query('CREATE TABLE appointments(id TEXT PRIMARY KEY);CREATE TABLE pre_consultations("appointmentId" TEXT PRIMARY KEY)');
   await db.query(readFileSync('prisma/core/migrations/202610250001_intelligent_intake/migration.sql','utf8'));
   await db.query(readFileSync('prisma/core/migrations/202612030001_symptom_recognition_evidence/migration.sql','utf8'));
+  await db.query(readFileSync('prisma/core/migrations/202612070001_background_recognition_evidence/migration.sql','utf8'));
   const draftId=randomUUID(),runId=randomUUID();
   await db.query('INSERT INTO ai_intake_drafts(id,"patientAuthId","sessionBinding",payload,"expiresAt") VALUES($1,$2,$3,$4,NOW()+INTERVAL \'1 hour\')',[draftId,'synthetic-auth','a'.repeat(64),JSON.stringify(crypto.encrypt({},draftId))]);
   await db.query('INSERT INTO ai_analysis_runs(id,"draftId","intakeVersion") VALUES($1,$2,0)',[runId,draftId]);
@@ -36,9 +37,16 @@ test('isolated PostgreSQL symptom evidence is immutable atomic unique and report
   // Keep the outer disposable transaction while exercising real grouped PostgreSQL reads.
   const reader={connect:async()=>({query:(sql:string,args?:unknown[])=>/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)?Promise.resolve({rows:[]}):db.query(sql,args),release(){}})} as unknown as Pool;
   const report=await symptomReport(reader,{from:'2026-12-01',to:'2026-12-31',interval:'monthly'});
-  assert.equal(report.totals.analyzed,20);assert.equal(report.totals.corrected,5);assert.equal(report.recognized[0].count,20);assert.equal(report.removals[0].count,5);
+  assert.equal(report.totals.analyzed,20);assert.equal('corrected' in report.totals,false);assert.equal(report.recognized[0].count,20);assert.equal('removals' in report,false);assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM ai_symptom_evidence WHERE corrected')).rows[0].n,5);
   await db.query('UPDATE ai_submissions SET features=\'{"symptoms":[]}\'::jsonb,status=\'failed\'');
   const after=await symptomReport(reader,{from:'2026-12-01',to:'2026-12-31',interval:'monthly'});assert.deepEqual(after.totals,report.totals);
+  const background=randomUUID(),backgroundAppointment=randomUUID(),backgroundRun=randomUUID();
+  await db.query('INSERT INTO appointments(id) VALUES($1)',[backgroundAppointment]);
+  await db.query('INSERT INTO ai_submissions(id,"appointmentId","patientAuthId","intakeVersion","submittedAt","reportDate","expiresAt",payload,"sourceHash") VALUES($1,$2,$3,0,NOW(),\'2026-12-01\',NOW()+INTERVAL \'12 months\',$4,$5)',[background,backgroundAppointment,'synthetic-auth',JSON.stringify(crypto.encrypt({},background)),'b'.repeat(64)]);
+  await db.query('INSERT INTO ai_symptom_evidence("submissionId","protectedEvidence",outcome,comparable,corrected,"recognizedCount","modelVersions","reviewStatus","originalRunId") VALUES($1,$2,\'pending\',false,false,0,\'{}\',\'not_patient_reviewed\',$3)',[background,JSON.stringify(crypto.encrypt({schemaVersion:2,reviewStatus:'not_patient_reviewed'},background)),backgroundRun]);
+  await finalizeBackgroundEvidence(db,background,backgroundRun,original,'succeeded',environment);
+  await rejects('UPDATE ai_symptom_evidence SET outcome=\'failed\' WHERE "submissionId"=$1',[background],'23514');
+  assert.equal((await db.query('SELECT outcome,comparable FROM ai_symptom_evidence WHERE "submissionId"=$1',[background])).rows[0].comparable,false);
   await db.query('SAVEPOINT expiry');await db.query('DELETE FROM ai_submissions WHERE id=$1',[ids[0]]);assert.equal((await db.query('SELECT 1 FROM ai_symptom_evidence WHERE "submissionId"=$1',[ids[0]])).rowCount,0);await db.query('ROLLBACK TO SAVEPOINT expiry');
  }finally{await db.query('ROLLBACK');db.release();await pool.end();}
 });
