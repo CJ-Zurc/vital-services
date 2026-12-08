@@ -8,8 +8,8 @@ Auth, EHR, TRACE and Audit repository sources were not modified.
 
 ## Reporting and navigation
 
-Dashboard uses URL tab values overview, complaint-patterns and dispute-follow-up.
-Previous standalone pattern/dispute routes redirect to Dashboard.
+Dashboard uses the `overview` and `complaint-patterns` tabs.
+The former standalone dispute route redirects to the Dashboard overview.
 The shared reporting range defaults to the last 30 Philippine calendar days and weekly buckets.
 It supports 7/30/90-day presets, custom ranges up to 366 days, and daily/weekly/monthly intervals.
 Weeks start Monday and edge buckets are clipped. All-Time metrics, Month-to-Date outcomes/spotlight,
@@ -35,18 +35,13 @@ specialty; missing specialties use Unlisted. These are specialty counts, not hos
 The version-2 symptom dashboard retains clusters:null and daily compatibility output and adds interval/series.
 Series counts are aggregated before small-group suppression. Zero stays zero and hidden values stay gaps.
 
-## Complaint Patterns and disputes
+## Complaint Patterns
 
 Pattern contract v2 contains cohort-local groups with descriptive label, count and grouped percentage.
 There are no member IDs, staff-review fields or reads of stored staff labels. Hidden group counts suppress
 group percentages; hidden noise suppresses the complementary cohort total. Existing review history is retained.
 Cluster-label writes return 410 AI_CLUSTER_LABEL_RETIRED; clinical brief approval remains active.
 The clustering algorithm, per-cohort limits, actual generation date and fixed snapshot window are unchanged.
-
-Dispute contract v2 adds complete outstanding-item reason/status aggregates, total/asOf and nextCursor.
-The queue uses 25 items per page, with createdAt/id ordering and an upper-bound cursor. Aggregates cover all
-outstanding items through the snapshot upper bound, rather than only the displayed page. These are review-item
-counts and multiple items may refer to one appointment. Existing TRACE links and workflows remain.
 
 ## Code replacement and privacy
 

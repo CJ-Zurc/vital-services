@@ -5,7 +5,6 @@ import type {Actor} from "../src/eda/contracts/actor.js";
 import {reportRange,reportBounds} from "../src/eda/contracts/admin-reporting.js";
 import {createCollectionsRead,safeCentavos} from "../src/eda/modules/payment/payment-collections.js";
 import {createAppointmentAdminReporting} from "../src/eda/modules/appointment/appointment-admin-reporting.js";
-import {readDisputeReport,disputePageQuery} from "../src/eda/modules/appointment/dispute-reporting.js";
 const range={from:"2026-11-01",to:"2026-11-30",interval:"weekly" as const};
 const actor=(kind:string)=>({authId:"11111111-1111-4111-8111-111111111111",role:"admin",scopes:[kind],resource:"11111111-1111-4111-8111-111111111111",correlationId:"22222222-2222-4222-8222-222222222222"} as Actor);
 test("report ranges bound inclusive Philippine days and reject reversed or excessive dates",()=>{
@@ -28,13 +27,4 @@ test("appointment reports average valid criterion reviews and group completed vi
  const satisfaction=await owner.satisfaction(actor("completion.admin.satisfaction"),range);assert.equal(satisfaction.overall,4.125);assert.equal(satisfaction.count,2);
  const specialties=await owner.specialties(actor("completion.admin.specialties"),range);assert.equal(specialties.total,9);
  assert.ok(calls.some(sql=>sql.includes('"ratingVersion"=2')&&sql.includes("a.status='completed'")));assert.ok(calls.some(sql=>sql.includes('a."completedAt">=$1')));assert.equal(calls.filter(sql=>sql==="COMMIT").length,2);
-});
-test("dispute aggregates cover all outstanding items while page size and cursor remain bounded",async()=>{
- const rows=Array.from({length:26},(_,i)=>({id:"00000000-0000-4000-8000-"+String(i).padStart(12,"0"),createdAt:new Date("2026-11-01T00:00:00Z"),reason:"needs_review"}));
- const queries:string[]=[];
- const db={query:async(sql:string)=>{queries.push(sql);return{rowCount:1,rows:sql.includes('SELECT r.id')?rows:sql.includes('GROUP BY r.reason')?[{reason:"needs_review",status:"confirmed",count:80}]:sql.includes('pendingDeliveries')?[{pendingDeliveries:2,pendingResponses:3,overdueHolds:1,oldestPendingResponseAt:null}]:[{}]};},release(){}};
- const result=await readDisputeReport({connect:async()=>db} as unknown as Pool,actor("trace-disputes.reviews"),{},()=>Date.parse("2026-11-25T00:00:00Z"));
- assert.equal(result.items.length,25);assert.equal(result.total,80);assert.equal(result.counts.reasons[0].count,80);assert.ok(result.nextCursor);
- assert.equal(disputePageQuery({cursor:result.nextCursor})?.id,rows[24].id);assert.throws(()=>disputePageQuery({cursor:"invalid"}));assert.throws(()=>disputePageQuery({limit:1000}));
- assert.ok(queries.some(sql=>sql.includes('LIMIT 26')&&sql.includes('$3::uuid')&&sql.includes('$2::timestamptz')));assert.ok(queries.some(sql=>sql.includes('GROUP BY r.reason')&&!sql.includes('LIMIT')));
 });

@@ -44,7 +44,7 @@ function fixture(){
   let prior=structuredClone(state),revoked=false,consented=true,busy=false,outboxFail=false,paymentStale=false,partyCalls=0,objectWrites=0,profileVersion=0;
   const signatureId=randomUUID(),signatureBytes=Buffer.from('synthetic signature');
   const signature={id:signatureId,contentHash:sha256(signatureBytes),s2License:'DEMO-S2',s2ValidFrom:new Date('2026-01-01Z'),s2ValidUntil:new Date('2027-01-01Z'),protectedPayload:protectPayload(keyring,{patientId:doctorAuthId,resourceId:signatureId,schema:'doctor-signature.v1'},{base64:signatureBytes.toString('base64')})};
-  let prcLicense:string|null='TEST-LICENSE', hasSignature=true;
+  let prcLicense:string|null='TEST-LICENSE', ptrNumber:string|null='TEST-PTR', hasSignature=true;
   const calls:Array<{sql:string;args:unknown[]}>=[];
   const tx={release(){},async query(sql:string,args:unknown[]=[]):Promise<{rows:any[];rowCount:number}>{
     const privacy=accessFixtureSql(sql,args,state.appointment);if(privacy&&!sql.startsWith('SELECT accepted'))return privacy;
@@ -60,7 +60,7 @@ function fixture(){
     if(sql.includes('SELECT p.* FROM vital_'))return done(revoked?[]:[{userId:sql.includes('vital_doctors')?doctorId:patientId}]);
     if(sql.includes('SELECT p."userId",p."authId"'))return done(args[0]===patientId?[{userId:patientId,authId:patientAuthId,ehrPatientId,version:profileVersion}]:[]);
     if(sql==='SELECT "userId" FROM vital_patients WHERE "authId"=$1')return done(args[0]===patientAuthId?[{userId:patientId}]:[]);
-    if(sql.includes('SELECT "prc_license"'))return done([{prcLicense}]);
+    if(sql.includes('SELECT "prc_license"'))return done([{prcLicense,ptrNumber}]);
     if(sql.includes('SELECT * FROM command_operations'))return done(state.commands.has(String(args[1]))?[state.commands.get(String(args[1]))]:[]);
     if(sql.includes('INSERT INTO command_operations')){state.commands.set(String(args[2]),{action:args[3],resourceId:args[4],requestHash:args[5],status:'completed',result:JSON.parse(String(args[6]))});return done([],1);}
     if(sql.includes('SELECT a.*'))return done(args[0]===id?[structuredClone(state.appointment)]:[]);
@@ -114,7 +114,7 @@ function fixture(){
     iss:'uhse-ehr',aud:'vital-services.records',iat:Math.floor(now/1000),exp:Math.floor(now/1000)+60,jti:randomUUID(),...overrides},privateKey,{algorithm:'RS256',keyid:'ehr'});
   const finalReads: Array<{contentHash:string}> = [];
   const storage={readFinal:async(_key:string,expected:{contentHash:string})=>{finalReads.push(expected);return Buffer.from('%PDF-final');},key:(area:string,assetId:string,hash:string,mime:string)=>area+'/'+assetId+'/'+hash+(mime==='application/pdf'?'.pdf':'.png'),putQuarantine:async()=>{objectWrites++;},readQuarantine:async()=>Buffer.alloc(0),ensureFinal:async()=>{},inspectFinal:async()=>false,signedLink:async()=>'https://gateway.invalid/media?signature=private'};
-  return{finalReads,prc:(value:string|null)=>{prcLicense=value;},removeSignature:()=>{hasSignature=false;},signature,now,id,patientId,patientAuthId,doctorId,doctorAuthId,ehrPatientId,ehrCaseId,pool,tx,config,actor,meta,receipt,state:()=>state,calls,module:createRecordsModule(pool,config,()=>now),files:createRecordsFiles(pool,config,storage,()=>now),lifecycle:createRecordsLifecycle(keyring,()=>now),
+  return{finalReads,prc:(value:string|null)=>{prcLicense=value;},ptr:(value:string|null)=>{ptrNumber=value;},removeSignature:()=>{hasSignature=false;},signature,now,id,patientId,patientAuthId,doctorId,doctorAuthId,ehrPatientId,ehrCaseId,pool,tx,config,actor,meta,receipt,state:()=>state,calls,module:createRecordsModule(pool,config,()=>now),files:createRecordsFiles(pool,config,storage,()=>now),lifecycle:createRecordsLifecycle(keyring,()=>now),
     revoked:()=>{revoked=true;},consent:(v:boolean)=>{consented=v;},busy:()=>{busy=true;},stale:()=>{paymentStale=true;},fail:()=>{outboxFail=true;},profileVersion:(v:number)=>{profileVersion=v;},partyCalls:()=>partyCalls,objectWrites:()=>objectWrites};
 }
 
@@ -365,10 +365,11 @@ test('EDA Records actual HTTP binary hop rejects header forgery byte substitutio
 });
 
 
-test('non-controlled prescription requires PRC and saved signature and omits historical S-2 values from new snapshots', async () => {
-  for (const missing of ['PRC', 'signature', 'S-2', null]) {
+test('non-controlled prescription requires PRC, PTR and a saved signature and omits historical S-2 from new snapshots', async () => {
+  for (const missing of ['PRC', 'PTR', 'signature', 'S-2', null]) {
     const f=fixture(),workflowId=randomUUID(),data={signingConfirmed:true,lines:[catalogLine()]};
     if (missing==='PRC') f.prc(null);
+    if (missing==='PTR') f.ptr(null);
     if (missing==='signature') f.removeSignature();
     if (missing==='S-2') Object.assign(f.signature, { s2License: null, s2ValidFrom: null, s2ValidUntil: null });
     const prepared=await f.module.prepareDocument(f.actor('document.prepare'),f.meta(),{
@@ -377,8 +378,8 @@ test('non-controlled prescription requires PRC and saved signature and omits his
     const issue=()=>f.module.issueDocument(f.actor('document.issue',workflowId),f.meta(),{
       workflowId,inputHash:prepared.inputHash,data,receipt:f.receipt(workflowId,data,'treatment',catalogClaims(data.lines)),
     });
-    if (missing==='PRC' || missing==='signature') {
-      await assert.rejects(issue(), isCode('SIGNING_PROFILE_REQUIRED'));
+    if (missing==='PRC' || missing==='PTR' || missing==='signature') {
+      await assert.rejects(issue(), isCode(missing === 'PTR' ? 'RECORDS_PTR_REQUIRED' : 'SIGNING_PROFILE_REQUIRED'));
       assert.equal(f.state().documents.size,0);
       continue;
     }
@@ -386,6 +387,8 @@ test('non-controlled prescription requires PRC and saved signature and omits his
     const snapshot=unprotectPayload<Record<string,unknown>>(keyring,
       {patientId:f.patientId,resourceId:issued.id,schema:'document.v1'},f.state().documents.get(issued.id).protectedPayload);
     for (const field of ['s2License','s2ValidFrom','s2ValidUntil']) assert.equal(snapshot[field],undefined);
+    assert.equal(snapshot.doctorPtr, 'TEST-PTR');
+    assert.equal(snapshot.templateVersion, 'bgh-capstone-rx-v4');
     const {contentHash,...unsigned}=snapshot;
     assert.equal(contentHash,clinicalHash(unsigned));
   }

@@ -11,11 +11,16 @@ external license, pharmacy, dispensing or tax-invoice verification claim.
 
 ## Doctor credentials
 
+v13 requires a Professional Tax Receipt (PTR) number for first-time onboarding.
+Doctors who previously completed onboarding supply it at their next sign-in.
+The Core migration adds a nullable field so existing doctors stay discoverable
+and bookable. VITAL Services gates protected doctor operations when a completed
+profile lacks PTR. The self Profile read and update remain available to complete it.
+
 The doctor Profile contract has no `title`/honorific. Completing onboarding requires
-PRC, PDEA S2, ordered S2 validity dates and a saved signature, in addition to the
-existing specialty, biography, availability and terms requirements. Profile settings
-support the same fields. Controlled issuance checks the issue date in Asia/Manila
-against inclusive S2 dates. Fictional demonstration credentials are accepted.
+PRC, PTR, a saved signature, an assigned specialty, availability and accepted terms.
+Legacy S-2 values remain optional as a complete credential with ordered validity
+dates. Fictional demonstration credentials are accepted.
 
 `GET/POST /internal/v1/records/signing-profile` accepts only an active doctor with
 `records.signature.read/write` scoped to their own Auth ID. POST requires an
@@ -40,6 +45,15 @@ signature bytes/hash/asset ID and clinical content are snapshotted at issue.
 `contentHash` covers the canonical issuance fields before adding the hash itself.
 PDFs use only that snapshot. Profile/signature edits cannot change prior output.
 Historical documents render using their original templates and S-2 values when present.
+
+New prescriptions use `bgh-capstone-rx-v4`. Records validates the saved PTR at
+issuance and hashes it with the other signing fields. The template lists the
+medicine name, brand, quantity and directions, and prints the prescriber's
+signature, PRC license and PTR in the lower-right block. Medical certificates
+continue to use their existing template.
+
+Apply the Core migration before rolling out compatible Services API, worker and
+Web builds. The prior template remains available for pending historical artifacts.
 
 Corrections specify `supersedesId` and a nonempty `correctionReason`. The previous
 document must have the same patient, doctor, appointment and kind. Locking and a

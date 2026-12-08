@@ -49,7 +49,8 @@ function get(path: string) {
 function method(path: string, verb = 'GET') { return get(path).methods.find((row: any) => row.method === verb); }
 
 test('route contract review maps every current Web route and exported method without claiming runtime parity', () => {
-  assert.equal(current.length, 195, 'A changed route inventory requires explicit source review.');
+  assert.equal(current.length, 194, 'A changed route inventory requires explicit source review.');
+  assert.ok(!current.some((route) => route.path === '/api/admin/disputes'));
   for (const route of current) {
     const result = get(route.path);
     assert.equal(result.reviewed, true, route.path + ': ' + JSON.stringify(result.gates));

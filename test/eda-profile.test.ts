@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import test from "node:test";
 import express from "express";
+import jwt from "jsonwebtoken";
+import type { Pool } from "pg";
 import { DomainError, type Actor } from "../src/eda/contracts/actor.js";
 import { parseEvent } from "../src/eda/contracts/events.js";
 import type { CorePrismaClient } from "../src/eda/infrastructure/databases.js";
 import { createProfileModule, ProfileError, type ProfileCommandGuard } from "../src/eda/modules/profile/profile.js";
 import { createProfileRouter } from "../src/eda/http/profile-router.js";
+import { createEdaApp } from "../src/eda/http/app.js";
 import { createProfileCommandGuard } from "../src/eda/modules/profile/profile-commands.js";
 import { requestHash as canonicalHash } from "../src/eda/infrastructure/security.js";
 
@@ -187,7 +190,7 @@ test('notice dismissal commits once and rechecks patient ownership on replay', a
   await assert.rejects(profile.dismissPatientNotice(actor(), {}, command), error => error instanceof ProfileError && error.status === 403);
   await assert.rejects(profile.dismissPatientNotice(actor('doctor'), {}, metadata()), error => error instanceof ProfileError && error.status === 403);
 });
-const doctorOnboarding = { s2License:"DEMO-S2",s2ValidFrom:"2026-01-01",s2ValidUntil:"2027-01-01",specialty: "Cardiology", prcLicense: "123456", bio: "Clinical biography",
+const doctorOnboarding = { s2License:"DEMO-S2",s2ValidFrom:"2026-01-01",s2ValidUntil:"2027-01-01",specialty: "Cardiology", prcLicense: "123456", ptrNumber: "DEMO-PTR-012", bio: "Clinical biography",
   availabilityType: "both", isDoctorOnboardingComplete: true, terms_accepted: true };
 function receipt(kind: string, workflowId: string, input: unknown, targetAuthId?: string) {
   const binding = { operationId: workflowId, inputHash: canonicalHash("PROFILE", kind, input) };
@@ -930,10 +933,60 @@ test('doctor onboarding needs credentials and signature but no Bio or Education 
  await profile.patchDoctor(doctor,{bio:'Legacy profile',education:'Legacy school'});
  const stored=stub.rows().vitalDoctor[0]!;stored.specialty='Cardiology';stored.departmentExternalId='trace-cardio';stored.departmentName='Cardiology';
  const guarded=createProfileModule(stub.db,createProfileCommandGuard()),workflowId=randomUUID();
- const input={specialty:'Cardiology',prcLicense:'1234567',availabilityType:'in_person',isDoctorOnboardingComplete:true,terms_accepted:true};
+ const input={specialty:'Cardiology',prcLicense:'1234567',ptrNumber:'TEST-PTR',availabilityType:'in_person',isDoctorOnboardingComplete:true,terms_accepted:true};
+ const {ptrNumber: _ptr, ...missingPtr} = input;
+ await assert.rejects(guarded.workflows.prepare(doctor,{workflowId,kind:'doctor.onboarding',input:missingPtr},metadata()), { code: 'PROFILE_PTR_REQUIRED' });
  await guarded.workflows.prepare(doctor,{workflowId,kind:'doctor.onboarding',input},metadata());
  const result=(await guarded.workflows.commit(doctor,workflowId,{input,receipt:receipt('doctor.onboarding',workflowId,input)},metadata())).data as Row;
  assert.equal(result.isDoctorOnboardingComplete,true);assert.equal(result.bio,'Legacy profile');assert.equal(result.education,'Legacy school');
+ assert.equal(result.ptrNumber, 'TEST-PTR');
+ await guarded.patchDoctor(doctor, { ptrNumber: '  TEST-PTR-2  ' }, metadata());
+ assert.equal(stub.rows().vitalDoctor[0]!.isDoctorOnboardingComplete, true);
+ assert.equal(stub.rows().vitalDoctor[0]!.ptrNumber, 'TEST-PTR-2');
+ await assert.rejects(guarded.patchDoctor(doctor, { ptrNumber: '  ' }, metadata()));
+});
+
+test("Services gates returning doctor operations while allowing the owner to complete PTR", async () => {
+  const stub = databaseStub();
+  const doctor = actor("doctor");
+  await createProfileModule(stub.db, permit).materialize(doctor);
+  const row = stub.rows().vitalDoctor[0]!;
+  row.isDoctorOnboardingComplete = true;
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const app = express();
+  app.use((req, _res, next) => {
+    Object.assign(req.socket, { authorized: true, getPeerCertificate: () => ({ subject: { CN: "vital-web" } }) });
+    next();
+  });
+  app.use(createEdaApp(stub.db, {
+    issuer: "vital-web", audience: "vital-services", peerName: "vital-web", keyId: "test",
+    publicKey: publicKey.export({ type: "spki", format: "pem" }).toString(),
+  }, false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+  undefined, undefined, undefined, undefined, undefined, {} as Pool));
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+  async function signedRead(path: string, scope: string) {
+    const token = jwt.sign({
+      actor: { ...doctor, scopes: [scope] }, action: "GET " + path, requestHash: canonicalHash("GET", path, null),
+    }, privateKey, {
+      algorithm: "RS256", keyid: "test", issuer: "vital-web", audience: "vital-services",
+      subject: doctor.authId, jwtid: randomUUID(), expiresIn: 30,
+    });
+    return fetch(base + path, { headers: { "X-Vital-Actor-Assertion": token } });
+  }
+  try {
+    const denied = await signedRead("/internal/v1/schedules", "appointments.schedule.read");
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).code, "PROFILE_PTR_REQUIRED");
+    assert.equal((await signedRead("/internal/v1/profile/doctor/me", "profile.read")).status, 200);
+    row.ptrNumber = "TEST-PTR";
+    const admitted = await signedRead("/internal/v1/schedules", "appointments.schedule.read");
+    assert.equal(admitted.status, 503); // The appointment owner is disabled in this fixture.
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 

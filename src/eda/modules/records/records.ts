@@ -14,7 +14,7 @@ import { lockAppointment,readAppointment,membership } from "../appointment/appoi
 import type { AppointmentCommand,AppointmentRow } from "../appointment/appointment-contracts.js";
 import { assertPaperwork,assertRecordsIdle,assignedDoctor,currentPaid,medicalConsent,normalizeEhrSnapshot,paperworkDeadline,recordsDenied } from "./authorization.js";
 import { recordsCommand } from "./commands.js";
-import { certificateData,documentPrepare,prescriptionData,snapshotPrepare,type RecordsConfig,type RecordsWorkflowRow } from "./contracts.js";
+import { certificateData,documentPrepare,prescriptionData,PTR_PRESCRIPTION_TEMPLATE,snapshotPrepare,type RecordsConfig,type RecordsWorkflowRow } from "./contracts.js";
 import { clinicalHash,protectPayload,unprotectPayload } from "./protection.js";
 import { verifyEhrEvidence,verifyMedicineClassifications,validatePrescriptionSelections } from "./ehr-evidence.js";
 import { createRecordsCollections } from './collection-reads.js';
@@ -208,9 +208,11 @@ export function createRecordsModule(pool:Pool,config:RecordsConfig,clock=Date.no
         const currentSignature = (await tx.query('SELECT "signatureAssetId" FROM vital_doctors WHERE "authId"=$1 FOR UPDATE', [actor.authId])).rows[0];
         if (currentSignature?.signatureAssetId !== signing.signatureAssetId) recordsDenied(409, 'SIGNING_PROFILE_CHANGED');
         if(!parties)recordsDenied(503,'RECORDS_PARTIES_REQUIRED');
-        const doctor=(await tx.query<{prcLicense:string|null}>(`SELECT "prc_license" AS "prcLicense" FROM vital_doctors WHERE "userId"=$1 AND "authId"=$2 FOR UPDATE`,[w.doctorId,actor.authId])).rows[0];
+        const doctor=(await tx.query<{prcLicense:string|null;ptrNumber:string|null}>(`SELECT "prc_license" AS "prcLicense", "ptr_number" AS "ptrNumber" FROM vital_doctors WHERE "userId"=$1 AND "authId"=$2 FOR UPDATE`,[w.doctorId,actor.authId])).rows[0];
         if(!doctor?.prcLicense?.trim())recordsDenied(409,'SIGNING_PROFILE_REQUIRED');
         if(!doctor||parties.doctorLicense!==(doctor.prcLicense??''))recordsDenied(409,'RECORDS_DOCTOR_PROFILE_CHANGED');
+        const doctorPtr = doctor.ptrNumber?.trim();
+        if (w.kind === "prescription" && !doctorPtr) recordsDenied(409, "RECORDS_PTR_REQUIRED");
         const clinicalData=w.kind==='medical-certificate'?
           {...data,consultationDate:certificateConsultationDate((data as {consultationDate?:string|null}).consultationDate,appointment?.scheduledAt??null,issuedAt)}:data;
         let demographics:Record<string,unknown>={};
@@ -222,7 +224,7 @@ export function createRecordsModule(pool:Pool,config:RecordsConfig,clock=Date.no
             }
           }
         }
-        const unsigned={...demographics,retrievalUrl:joinVitalAppUrl(config.appOrigin ?? '','/documents/'+(w.kind==='medical-certificate'?'medical-certificate':'prescription')+'/'+id),...clinicalData,...parties,...signing,payloadSchemaVersion:2,templateVersion:'bgh-capstone-v3',signedBy:actor.authId,signedAt:issuedAt.toISOString(),issuedAt:issuedAt.toISOString(),accessCode};const canonical={...unsigned,contentHash:clinicalHash(unsigned)};const payload=protectPayload(config.keyring,payloadBinding(w.patientId,id,"document.v1"),canonical);
+        const unsigned={...demographics,retrievalUrl:joinVitalAppUrl(config.appOrigin ?? '','/documents/'+(w.kind==='medical-certificate'?'medical-certificate':'prescription')+'/'+id),...clinicalData,...parties,...signing,...(w.kind==="prescription"&&{doctorPtr}),payloadSchemaVersion:2,templateVersion:w.kind==="prescription"?PTR_PRESCRIPTION_TEMPLATE:"bgh-capstone-v3",signedBy:actor.authId,signedAt:issuedAt.toISOString(),issuedAt:issuedAt.toISOString(),accessCode};const canonical={...unsigned,contentHash:clinicalHash(unsigned)};const payload=protectPayload(config.keyring,payloadBinding(w.patientId,id,"document.v1"),canonical);
         const filePayload=protectPayload(config.keyring,payloadBinding(w.patientId,assetId,"file.v1"),{documentId:id});
         await tx.query(`INSERT INTO records_file_assets (id,"patientId","appointmentId",kind,version,state,"protectedPayload","objectKey","mimeType","byteLength","createdAt")
           VALUES($1,$2,$3,$4,0,'processing',$5::jsonb,$6,'application/pdf',0,$7)`,[assetId,w.patientId,appointmentId,w.kind,JSON.stringify(filePayload),"quarantine/records/"+assetId+".pdf",issuedAt]);

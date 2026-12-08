@@ -1,5 +1,10 @@
 # Bounded portal reads
 
+In v13, the established Web screens use legacy collection responses. Doctor
+Patients retains complaint search through the existing authorized Records read.
+The bounded shapes documented here remain opt-in. The existing Request stream
+can emit revision frames independently of the collection format.
+
 Prepared on `perf/vital/portal-fetching`. Deploy matching Web/Services builds after normal review; this change adds no configuration, database table, index, migration or cache. Old detail reads and mutations retain their authorization and version checks.
 
 ## Appointment lists
