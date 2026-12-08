@@ -176,6 +176,7 @@ jobs:
           # A development -> staging promotion must review the companion source being promoted.
           # Feature PRs still pair with their target branch; pushes pair with the pushed branch.
           WEB_BRANCH: ${{ github.event_name == 'pull_request' && github.base_ref == 'staging' && github.head_ref == 'development' && 'development' || github.event.pull_request.base.ref || github.ref_name }}
+          STAGING_WEB_SHA: ${{ github.event_name == 'push' && github.ref_name == 'staging' && vars.VITAL_EDA_STAGING_WEB_SHA || '' }}
           WEB_SHA_OVERRIDE: ${{ github.event_name == 'pull_request' && github.base_ref == 'development' && vars[format('VITAL_EDA_PR_{0}_WEB_SHA', github.event.pull_request.number)] || '' }}
         shell: bash
         run: |
@@ -183,6 +184,12 @@ jobs:
           : "${GH_PAT:?GH_PAT is required to read the private VITAL Web repository}"
           : "${WEB_BRANCH:?Could not resolve the paired VITAL Web branch}"
           [[ "$WEB_BRANCH" =~ ^(development|staging)$ ]]
+          if [[ -n "$STAGING_WEB_SHA" ]]; then
+            [[ "$STAGING_WEB_SHA" =~ ^[0-9a-f]{40}$ ]]
+            echo "web_sha=$STAGING_WEB_SHA" >> "$GITHUB_OUTPUT"
+            echo "Using the pinned Web revision for the Services staging rollout."
+            exit 0
+          fi
           # An explicit PR-specific companion does not affect other PRs or releases.
           if [[ -n "$WEB_SHA_OVERRIDE" ]]; then
             if [[ ! "$WEB_SHA_OVERRIDE" =~ ^[a-f0-9]{40}$ ]]; then
