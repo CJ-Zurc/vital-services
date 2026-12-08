@@ -8,6 +8,7 @@ const optional=z.string().trim().max(2000).regex(/^[^\x00-\x08\x0b\x0c\x0e-\x1f\
 export const prescriptionLine=z.object({medicineId:z.uuid().or(z.literal('')).nullable().optional(),medicineName:short,isControlled:z.boolean(),brandName:optional,strength:optional,dosageForm:optional,dosageAmount:short,dosageUnit:short,frequency:short,
   duration:optional,route:optional,quantity:optional,instructions:optional}).strict();
 const date=z.iso.date();
+export const PTR_PRESCRIPTION_TEMPLATE = "bgh-capstone-rx-v4";
 export const prescriptionData=z.object({signingConfirmed:z.literal(true),supersedesId:z.uuid().nullable().optional(),correctionReason:optional,lines:z.array(prescriptionLine).min(1).max(50),validityLimit:date.nullable().optional()}).strict();
 export const certificateData=z.object({signingConfirmed:z.literal(true),supersedesId:z.uuid().nullable().optional(),correctionReason:optional,purpose:short,diagnosis:z.string().trim().min(1).max(4000),consultationDate:date.nullable().optional(),restStartDate:date.nullable().optional(),restEndDate:date.nullable().optional(),
   recommendation:optional,remarks:optional}).strict().refine(v=>!v.restStartDate||!v.restEndDate||v.restEndDate>=v.restStartDate);

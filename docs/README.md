@@ -77,3 +77,6 @@ See [QA records, messaging, and responsive dashboard](qa-records-messaging-dashb
 See [patient status and completion confirmation](patient-status-completion-modal.md) for episode payment projection and the VITAL completion modal.
 
 See [v12 portal and demo timing](v12-demo-experience.md) for background recognition, manual walkthrough configuration, migration prerequisites and rollback. Delivery remains on hold.
+
+See [portal fetching audit](portal-fetching-audit.md) for bounded list/calendar reads, the complete route inventory, evidence classifications and outstanding runtime measurements.
+See [bounded portal read contracts](eda/portal-fetching.md) for opt-in summary/page shapes and the revision-only request stream.

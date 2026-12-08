@@ -186,6 +186,7 @@ model VitalDoctor {
   departmentExternalId String?    @map("department_external_id")
   departmentName   String?        @map("department_name")
   prcLicense       String?           @map("prc_license")
+  ptrNumber        String?           @map("ptr_number") @db.VarChar(80)
   availabilityType AvailabilityType?
   virtualFee       Decimal?          @db.Decimal(10, 2)
   inPersonFee      Decimal?          @db.Decimal(10, 2)

@@ -80,6 +80,7 @@ export const doctorPatchSchema = z.object({
   s2ValidUntil: z.iso.date().nullable().optional(),
   specialty: nullableText(160),
   prcLicense: nullableText(80),
+  ptrNumber: requiredText(80).optional(),
   availabilityType: z.enum(["virtual", "in_person", "both"]).optional(),
   virtualFee: fee,
   inPersonFee: fee,
@@ -124,7 +125,7 @@ export const doctorSelect = {
   userId: true, authId: true, role: true, s2License: true, s2ValidFrom: true, s2ValidUntil: true, signatureAssetId: true, specialty: true, departmentExternalId: true,
   departmentName: true, prcLicense: true, availabilityType: true, virtualFee: true, inPersonFee: true,
   starRating: true, changedAt: true, bio: true, education: true, isDoctorOnboardingComplete: true,
-  termsAgreedAt: true,
+  termsAgreedAt: true, ptrNumber: true,
 } satisfies Prisma.VitalDoctorSelect;
 export const userSelect = {
   id: true, authId: true, role: true, version: true,
@@ -259,7 +260,7 @@ export function createProfileModule(db: CorePrismaClient, commandGuard?: Profile
   }
 
   function doctorData(input: DoctorPatch, doctor?: { s2License?: string | null; s2ValidFrom?: Date | null; s2ValidUntil?: Date | null; signatureAssetId?: string | null; specialty: string | null; departmentExternalId?: string | null;
-    prcLicense: string | null; bio: string | null; availabilityType: string | null; isDoctorOnboardingComplete: boolean },
+    prcLicense: string | null; ptrNumber?: string | null; bio: string | null; availabilityType: string | null; isDoctorOnboardingComplete: boolean },
     verified?: ProfileVerification, admin = false): Prisma.VitalDoctorUpdateInput {
     const { terms_accepted: _terms, s2ValidFrom, s2ValidUntil, ...fields } = input;
     const from = s2ValidFrom === undefined ? doctor?.s2ValidFrom?.toISOString().slice(0, 10) : s2ValidFrom;
@@ -299,6 +300,9 @@ export function createProfileModule(db: CorePrismaClient, commandGuard?: Profile
       // The workflow binds the assigned specialty without writing it back.
       delete data.specialty;
       requiredText(80).parse(input.prcLicense === undefined ? doctor?.prcLicense : input.prcLicense);
+      if (!(input.ptrNumber ?? doctor.ptrNumber)?.trim()) {
+        throw new DomainError(400, "PROFILE_PTR_REQUIRED", "Enter your Professional Tax Receipt number.");
+      }
       z.enum(["virtual", "in_person", "both"]).parse(input.availabilityType ?? doctor?.availabilityType);
       data.termsAgreedAt = new Date();
     }

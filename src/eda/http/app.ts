@@ -83,6 +83,22 @@ export function createEdaApp(core: CorePrismaClient, assertion: AssertionConfig,
     } catch (error) { next(error); }
   };
   app.use("/internal/v1", delegation);
+  if (corePool) app.use("/internal/v1", async (req, res, next) => {
+    const actor = res.locals.actor;
+    if (actor.role !== "doctor" || res.locals.portalDelegation || res.locals.recordsReader
+      || ["/profile/me", "/profile/doctor/me", "/profile/materialize"].includes(req.path)) {
+      next();
+      return;
+    }
+    const doctor = await core.vitalDoctor.findUnique({
+      where: { authId: actor.authId },
+      select: { isDoctorOnboardingComplete: true, ptrNumber: true },
+    });
+    if (doctor?.isDoctorOnboardingComplete && !doctor.ptrNumber?.trim()) {
+      throw new DomainError(403, "PROFILE_PTR_REQUIRED", "Enter your Professional Tax Receipt number.");
+    }
+    next();
+  });
   if(corePool)app.use('/internal/v1',createNativeDisputeRouter(corePool,appointment));
   app.post('/internal/v1/audit/denials',async(req,res)=>{
     if(!audit)throw new DomainError(503,'AUDIT_UNAVAILABLE','Audit recording unavailable.');

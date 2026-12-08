@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ArtifactError } from './upload-validation.js';
+import { PTR_PRESCRIPTION_TEMPLATE } from './contracts.js';
 import { philippineDate, validatePrescriptionLines, type RecordsFontConfig, type PrescriptionPdf, type CertificatePdf } from './legacy-pdf.js';
 export type SigningFields={templateVersion?:string;signatureBase64?:string;signatureHash?:string;s2License?:string;s2ValidFrom?:string;s2ValidUntil?:string;patientAge?:string;patientSex?:string;patientAddress?:string;doctorContact?:string;doctorAddress?:string;doctorPtr?:string;retrievalUrl?:string;contentHash?:string};
 export type AcknowledgmentPdf={reference:string;patientName:string;doctorName:string;appointmentId:string;paymentReference:string;paymentMethod:string;amountCentavos:number;paidAt:string;completedAt:string;issuedAt:string;sandbox:boolean;service:string;templateVersion:string};
@@ -64,21 +65,74 @@ function sign(doc:PDFKit.PDFDocument,args:PrescriptionPdf&SigningFields){
  if(args.s2License)field(doc,'PDEA S2',`${args.s2License} (${args.s2ValidFrom} to ${args.s2ValidUntil})`);
  if(args.doctorPtr)field(doc,'PTR',args.doctorPtr);if(args.doctorContact)field(doc,'Contact',args.doctorContact);if(args.doctorAddress)field(doc,'Practice address',args.doctorAddress);
 }
+function prescriptionMeta(doc: PDFKit.PDFDocument, args: PrescriptionPdf & SigningFields) {
+  const top = doc.y;
+  doc.font('regular').fontSize(10).fillColor('#111827');
+  doc.text('Patient: ' + args.patientName, 48, top, { width: 310 });
+  doc.text('Address: ' + (args.patientAddress || 'Not recorded'), { width: 310 });
+  doc.text('Reference: ' + args.accessCode, { width: 310 });
+  const leftBottom = doc.y;
+  doc.text('Date: ' + philippineDate(args.issuedAt), 380, top, { width: 167 });
+  doc.text('Age: ' + (args.patientAge || 'Not recorded'), { width: 167 });
+  doc.text('Sex: ' + (args.patientSex || 'Not recorded'), { width: 167 });
+  const bottom = Math.max(leftBottom, doc.y) + 8;
+  doc.moveTo(48, bottom).lineTo(547, bottom).strokeColor('#cbd5e1').stroke();
+  doc.x = 48;
+  doc.y = bottom + 12;
+}
+
+async function prescriptionSignature(doc: PDFKit.PDFDocument, args: PrescriptionPdf & SigningFields, url: URL) {
+  if (!args.signatureBase64 || !args.signatureHash || !args.doctorLicense || !args.doctorPtr?.trim()) {
+    throw new ArtifactError('DOCUMENT_SIGNING_EVIDENCE_REQUIRED');
+  }
+  if (doc.y > 590) doc.addPage();
+  const y = Math.max(doc.y + 12, 585);
+  doc.image(Buffer.from(args.signatureBase64, 'base64'), 365, y, { fit: [150, 45], align: 'center' });
+  doc.moveTo(329, y + 50).lineTo(547, y + 50).strokeColor('#cbd5e1').stroke();
+  doc.font('bold').fontSize(10).text(args.doctorName, 329, y + 55, { width: 218, align: 'center' });
+  doc.font('regular').text('PRC License No.: ' + args.doctorLicense, { width: 218, align: 'center' });
+  doc.text('PTR No.: ' + args.doctorPtr, { width: 218, align: 'center' });
+  doc.image(await QRCode.toBuffer(url.href, { type: 'png', errorCorrectionLevel: 'M', margin: 4, width: 240 }), 48, y, { width: 80 });
+  doc.font('regular').fontSize(9).text('Scan to retrieve in VITAL. Authorized login required.', 139, y + 10, { width: 172 });
+}
 export async function bghPrescription(args:PrescriptionPdf&SigningFields,fonts?:RecordsFontConfig){
  validatePrescriptionLines(args.lines);const{doc,result}=begin('PRESCRIPTION',args.issuedAt,fonts);
- try{meta(doc,args);doc.font('bold').fontSize(22).fillColor(GREEN).text('Rx');doc.moveDown(.3);
+ try{
+ const ptrLayout = args.templateVersion === PTR_PRESCRIPTION_TEMPLATE;
+ if (ptrLayout) prescriptionMeta(doc, args);
+ else meta(doc,args);
+ doc.font('bold').fontSize(22).fillColor(GREEN).text('Rx');doc.moveDown(.3);
  for(const[index,raw]of args.lines.entries()){const line=raw as typeof raw&{isControlled:boolean;brandName?:string;strength?:string;dosageForm?:string};
   if(typeof line.isControlled!=='boolean')throw new ArtifactError('PRESCRIPTION_CONTROLLED_FLAG_REQUIRED');if(doc.y>620)doc.addPage();
-  doc.font('bold').fontSize(12).fillColor('#111827').text(`${index+1}. ${line.medicineName}${line.brandName?' ('+line.brandName+')':''}`);
+  if (ptrLayout) {
+    field(doc, `${index + 1}. Generic Name`, line.medicineName);
+    field(doc, 'Brand Name', line.brandName || 'Not recorded');
+    field(doc, 'Quantity', line.quantity || 'Not recorded');
+  } else {
+    doc.font('bold').fontSize(12).fillColor('#111827').text(`${index+1}. ${line.medicineName}${line.brandName?' ('+line.brandName+')':''}`);
+  }
   doc.font('regular').fontSize(10).text([line.strength,line.dosageForm].filter(Boolean).join(' | '));
   if(line.isControlled)doc.font('bold').fillColor('#9b1c1c').text('CONTROLLED MEDICINE - DEMONSTRATION ONLY');
-  doc.font('regular').fillColor('#111827').text(`Dose: ${line.dosageAmount} ${line.dosageUnit} | Frequency: ${line.frequency}`);
-  doc.text(`Route: ${line.route||'Not recorded'} | Duration: ${line.duration||'As directed'} | Quantity: ${line.quantity||'Not recorded'}`);if(line.instructions)doc.text(`Directions: ${line.instructions}`);doc.moveDown(.7);
+  const dose = `Dose: ${line.dosageAmount} ${line.dosageUnit} | Frequency: ${line.frequency}`;
+  const route = `Route: ${line.route||'Not recorded'} | Duration: ${line.duration||'As directed'}`;
+  doc.font('regular').fillColor('#111827');
+  if (ptrLayout) field(doc, 'Sig.', [dose, route, line.instructions].filter(Boolean).join('\n'));
+  else {
+    doc.text(dose);
+    doc.text(`${route} | Quantity: ${line.quantity||'Not recorded'}`);
+    if(line.instructions)doc.text(`Directions: ${line.instructions}`);
+  }
+  doc.moveDown(.7);
  }
- sign(doc,args);if(!args.retrievalUrl)throw new ArtifactError('PRESCRIPTION_QR_ORIGIN_REQUIRED');const url=new URL(args.retrievalUrl);
+ if(!args.retrievalUrl)throw new ArtifactError('PRESCRIPTION_QR_ORIGIN_REQUIRED');const url=new URL(args.retrievalUrl);
  if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw new ArtifactError('PRESCRIPTION_QR_ORIGIN_REQUIRED');
- if(doc.y>640)doc.addPage();const y=doc.y+8;doc.image(await QRCode.toBuffer(url.href,{type:'png',errorCorrectionLevel:'M',margin:4,width:240}),48,y,{width:90});
- doc.font('regular').fontSize(9).text('Scan to retrieve in VITAL. Authorized login required.\nVITAL reference only; no pharmacy verification or dispensing status.',148,y+12,{width:350});finish(doc,args.accessCode,true);return await result;
+ if (ptrLayout) await prescriptionSignature(doc, args, url);
+ else {
+   sign(doc,args);
+   if(doc.y>640)doc.addPage();const y=doc.y+8;doc.image(await QRCode.toBuffer(url.href,{type:'png',errorCorrectionLevel:'M',margin:4,width:240}),48,y,{width:90});
+   doc.font('regular').fontSize(9).text('Scan to retrieve in VITAL. Authorized login required.\nVITAL reference only; no pharmacy verification or dispensing status.',148,y+12,{width:350});
+ }
+ finish(doc,args.accessCode,true);return await result;
  }catch(error){doc.destroy();void result.catch(()=>{});throw error;}
 }
 export async function bghCertificate(args:CertificatePdf&SigningFields,fonts?:RecordsFontConfig){if(['bgh-capstone-v2','bgh-capstone-v3'].includes(args.templateVersion??'')&&(!args.consultationDate||!Number.isFinite(args.consultationDate.getTime())))throw new ArtifactError('CERTIFICATE_CONSULTATION_DATE_REQUIRED');const{doc,result}=begin('MEDICAL CERTIFICATE',args.issuedAt,fonts);

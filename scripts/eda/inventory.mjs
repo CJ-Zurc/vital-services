@@ -1,4 +1,5 @@
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -7,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { reviewRouteContract } from "./route-contracts.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const web = resolve(root, "../vital-web");
+const lowerWeb = resolve(root, "../vital-web");
+const web = existsSync(lowerWeb) ? lowerWeb : resolve(root, "../VITAL_WEB");
 const ts = createRequire(resolve(root, "package.json"))("typescript");
 const routes = [];
 async function walk(directory) {

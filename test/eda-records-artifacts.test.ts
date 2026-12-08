@@ -13,6 +13,7 @@ import type { RecordsArtifactDependencies } from "../src/eda/modules/records/art
 import { ClamAvScanner, verifyClamAvPolicy, type ClamAvIo, type ScanEvidence, type RecordsScanner } from "../src/eda/modules/records/scanner.js";
 import { createPrescriptionPdfBuffer, createCertificatePdfBuffer, philippineDate, type PrescriptionPdf } from "../src/eda/modules/records/pdf.js";
 import { RecordsArtifactWorker, type ArtifactJob, type ArtifactPrepared, type ArtifactRepository, type ArtifactPublication } from "../src/eda/modules/records/artifacts.js";
+import { PTR_PRESCRIPTION_TEMPLATE } from "../src/eda/modules/records/contracts.js";
 
 const now = Date.parse("2026-10-13T09:00:00Z");
 const base: PrescriptionPdf = { accessCode: "RX-12345678", patientName: "Patient Example", doctorName: "Doctor Example", doctorLicense: "12345", issuedAt: new Date("2026-10-12T17:00:00Z"), lines: [{ medicineName: "Amoxicillin", dosageAmount: "500", dosageUnit: "mg", frequency: "Twice daily", duration: "7 days", route: "Oral", quantity: "14", instructions: "After meals" }] };
@@ -93,6 +94,22 @@ test("Records PDFs reject the entire malformed prescription and unsupported Unic
 });
 const regularFont = ["C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"].find(existsSync);
 const boldFont = ["C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"].find(existsSync);
+test("PTR prescription renders without changing the historical template requirement", { skip: !regularFont || !boldFont }, async () => {
+  const fonts = { regularPath: regularFont!, boldPath: boldFont! };
+  const prescription = {
+    ...base,
+    signatureBase64: (await png()).toString("base64"),
+    signatureHash: "fixture-signature-hash",
+    retrievalUrl: "https://vital.example.test/documents/prescription/fixture",
+    lines: [{ ...base.lines[0]!, isControlled: false }],
+  };
+  const current = { ...prescription, templateVersion: PTR_PRESCRIPTION_TEMPLATE, doctorPtr: "TEST-PTR" };
+  const bytes = await createPrescriptionPdfBuffer(current, fonts);
+  assert.equal((await PDFDocument.load(bytes)).getPageCount(), 1);
+  assert.equal(sha256(bytes), sha256(await createPrescriptionPdfBuffer(current, fonts)));
+  await assert.rejects(createPrescriptionPdfBuffer({ ...current, doctorPtr: undefined }, fonts), /DOCUMENT_SIGNING_EVIDENCE_REQUIRED/);
+  assert.equal((await PDFDocument.load(await createPrescriptionPdfBuffer({ ...prescription, templateVersion: "bgh-capstone-v3" }, fonts))).getPageCount(), 1);
+});
 test("Records Unicode fonts render supported names and reject missing glyphs", { skip: !regularFont || !boldFont ? "No configured test font; font deployment remains an activation gate" : false }, async () => {
   const fonts = { regularPath: regularFont!, boldPath: boldFont! };
   const bytes = await createPrescriptionPdfBuffer({ ...base, patientName: "Jos\u00e9 Mu\u00f1oz" }, fonts);
