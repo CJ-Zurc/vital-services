@@ -17,11 +17,22 @@ test('symptom evidence separates text recognition from selected concepts and fin
  assert.equal(symptomFacts([],[]).recognizedCount,0);assert.equal(symptomFacts([{...c,method:'selected'}],null).recognizedCount,0);
  assert.equal(symptomFacts([c,{...c,assertion:'denied'}],[{...c,assertion:'denied'},c,c]).corrected,false);
 });
-test('symptom disclosure protects complements and trend totals while preserving zero and safe rates',()=>{
+test('symptom disclosure publishes exact submission counts and protects small clinical complements',()=>{
  const good=discloseSymptoms(raw());assert.equal(good.coverage,1);assert.equal(good.correctionRate,.25);assert.equal(good.totals.failed,0);
  const rare=raw();rare.totals.noMatch=1;rare.facts.push({id:'rare',name:'Rare symptom',action:'recognized',count:1});
  const result=discloseSymptoms(rare);assert.equal(result.totals.noMatch,null);assert.equal(result.totals.analyzed,null);assert.equal(result.coverage,null);assert.equal(result.series[0].analyzed,null);assert.equal(result.totals.failed,0);assert.equal(result.hiddenCategories,true);assert.equal(result.recognized.some(r=>r.id==='rare'),false);
- const bucket=raw();bucket.series=[{date:'2026-12-01',submissions:4,analyzed:4},{date:'2026-12-02',submissions:16,analyzed:16}];assert.equal(discloseSymptoms(bucket).totals.submissions,null);
+ const bucket=raw();bucket.series=[{date:'2026-12-01',submissions:4,analyzed:4},{date:'2026-12-02',submissions:16,analyzed:16}];const disclosed=discloseSymptoms(bucket);
+ assert.equal(disclosed.totals.submissions,20);
+ assert.deepEqual(disclosed.series.map(row=>[row.submissions,row.analyzed]),[[4,null],[16,null]]);
+ for (let count=0;count<=5;count++) {
+   const example=raw();
+   example.totals={submissions:count,analyzed:0,failed:0,noMatch:0,comparable:0,corrected:0,legacy:count,pending:0,skipped:0,unavailable:0};
+   example.series=[{date:'2026-12-01',submissions:count,analyzed:0}];
+   const report=discloseSymptoms(example);
+   assert.equal(report.totals.submissions,count);
+   assert.equal(report.series[0]!.submissions,count);
+   if (count>0&&count<5) assert.equal(report.totals.legacy,null);
+ }
 });
 test('symptom report aggregates on one readonly snapshot and CSV uses the same disclosure',async()=>{
  const calls:string[]=[];const data=raw();data.facts[0].name='=HYPERLINK("unsafe")';
@@ -29,7 +40,9 @@ test('symptom report aggregates on one readonly snapshot and CSV uses the same d
  const pool={connect:async()=>db} as unknown as Pool;
  const report=await symptomReport(pool,{from:'2026-12-01',to:'2026-12-01',interval:'weekly',view:'recognition'});
  assert.equal(report.totals.analyzed,20);assert.ok(calls[0].includes('REPEATABLE READ READ ONLY'));assert.ok(calls.some(s=>s.includes("date_trunc('week'")));assert.equal(calls.at(-1),'COMMIT');
- const csv=symptomCsv(report);assert.match(csv,/'=HYPERLINK/);assert.doesNotMatch(csv,/Correction rate|Additions|Removals|Status changes/);assert.equal(report.contractVersion,2);assert.doesNotMatch(csv,/patientId|appointmentId|chiefComplaint/);
+ const csv=symptomCsv(report);assert.match(csv,/'=HYPERLINK/);
+ const small = {...report,series:[{date:'2026-12-01',submissions:3,analyzed:null}]};
+ assert.match(symptomCsv(small),/"Trend","2026-12-01","3","Hidden for Privacy"/);assert.doesNotMatch(csv,/Correction rate|Additions|Removals|Status changes/);assert.equal(report.contractVersion,2);assert.doesNotMatch(csv,/patientId|appointmentId|chiefComplaint/);
  assert.equal(symptomRange.safeParse({from:'2026-12-03',to:'2026-12-01'}).success,false);
  assert.equal(symptomRange.safeParse({from:'2025-01-01',to:'2026-12-01'}).success,false);
 });

@@ -11,10 +11,10 @@ export function discloseSymptoms(raw:RawSymptomReport){
  const complementValues=[...Object.values(raw.totals),raw.totals.comparable-raw.totals.corrected,raw.totals.analyzed-raw.totals.noMatch,raw.totals.submissions-raw.totals.legacy,...raw.series.flatMap(r=>[r.submissions,r.analyzed,r.submissions-r.analyzed])];
  const withhold=complementValues.some(hidden);
  const count=(n:number)=>hidden(n)||withhold&&n>0?null:n;
- const totals=Object.fromEntries(Object.entries(raw.totals).map(([key,n])=>[key,count(n)]));
+ const totals=Object.fromEntries(Object.entries(raw.totals).map(([key,n])=>[key,key==="submissions"?n:count(n)]));
  const rows=(action:string,denominator:number)=>raw.facts.filter(f=>f.action===action&&!hidden(f.count)).sort((a,b)=>b.count-a.count||a.id.localeCompare(b.id)).slice(0,10).map(f=>({id:f.id,name:f.name,count:f.count,percentage:!withhold&&denominator?f.count/denominator:null}));
  return{totals,coverage:!withhold&&raw.totals.submissions?raw.totals.analyzed/raw.totals.submissions:null,correctionRate:!withhold&&raw.totals.comparable?raw.totals.corrected/raw.totals.comparable:null,
-  series:raw.series.map(r=>({date:r.date,submissions:count(r.submissions),analyzed:count(r.analyzed)})),
+  series:raw.series.map(r=>({date:r.date,submissions:r.submissions,analyzed:count(r.analyzed)})),
   recognized:rows('recognized',raw.totals.analyzed),additions:rows('addition',raw.totals.comparable),removals:rows('removal',raw.totals.comparable),changes:rows('change',raw.totals.comparable),
   hiddenCategories:raw.facts.some(f=>hidden(f.count)),suppressionThreshold:5,complementaryValuesWithheld:withhold};
 }
@@ -52,7 +52,7 @@ export async function symptomReport(pool:Pool,input:Record<string,unknown>){
 }
 export function symptomCsv(data:Awaited<ReturnType<typeof symptomReport>>){
  const cell=(value:unknown)=>{const text=value===null?'Hidden for Privacy':String(value);return '"'+(/^[\s]*[=+@-]/.test(text)?"'"+text:text).replaceAll('"','""')+'"';};
- const rows:unknown[][]=[['Text-Detected Symptoms Report'],['From',data.range.from,'To',data.range.to,'Interval',data.interval],['Population',data.population],['Recognition','Text-detected NLP present assertions only; manually selected main symptom excluded'],['Privacy','Counts 1–4 and complementary values withheld'],['Availability',data.availability],['Model versions',JSON.stringify(data.modelVersions)],['Clinical interpretation','Supplementary symptom recognition, not a diagnosis'],['Section','Metric','Count or rate']];
+ const rows:unknown[][]=[['Text-Detected Symptoms Report'],['From',data.range.from,'To',data.range.to,'Interval',data.interval],['Population',data.population],['Recognition','Text-detected NLP present assertions only; manually selected main symptom excluded'],['Privacy','Submission counts are exact. Small symptom metrics and related values may be withheld.'],['Availability',data.availability],['Model versions',JSON.stringify(data.modelVersions)],['Clinical interpretation','Supplementary symptom recognition, not a diagnosis'],['Section','Metric','Count or rate']];
  for(const [name,value] of Object.entries(data.totals))rows.push(['Totals',name,value]);rows.push(['Recognition','Coverage',data.coverage],['Definition','Recognized symptom percentage','Count / successfully analyzed bookings, including zero matches']);
  rows.push(['Section','Symptom','Count','Percentage']);for(const r of data.recognized)rows.push(['Recognition',r.name,r.count,r.percentage]);
  rows.push(['Trend','Bucket start','Submissions','Analyzed']);for(const r of data.series)rows.push(['Trend',r.date,r.submissions,r.analyzed]);

@@ -96,3 +96,44 @@ test('doctor discovery advances after a directory refresh and rejects changed av
   status:409,code:'APPOINTMENT_READ_SNAPSHOT_CHANGED',
  });
 });
+
+test('booking discovery ranks future openings and reviews before paging with the same projected availability',async()=>{
+ const authId=randomUUID(),actor={authId,role:'patient',resource:authId,scopes:['appointments.discovery.read']} as Actor;
+ const slot={id:randomUUID(),version:1,slotDate:'2027-01-15',startTime:'10:00',endTime:'11:00',consultationType:'virtual',isPublished:true,appointments:[]};
+ const ranked=[
+   {id:'future',availabilityRank:'0',nextAt:'2027-01-15 10:00:00',reviewRank:'1',bookableSlot:slot,reviewCount:'0',reviewAverage:null},
+   {id:'reviewed',availabilityRank:'1',nextAt:null,reviewRank:'0',bookableSlot:null,reviewCount:'2',reviewAverage:'4.5'},
+   {id:'neither',availabilityRank:'1',nextAt:null,reviewRank:'1',bookableSlot:null,reviewCount:'0',reviewAverage:null},
+ ];
+ let revision='before';
+ const query=async(sql:string,args:unknown[]=[])=>{
+   if (/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return {rows:[]};
+   if(sql.startsWith('SELECT generation'))return{rows:[{generation:'published'}]};
+   if(sql.includes('SELECT p.*'))return{rows:[{userId:authId}]};
+   if(sql.includes('SELECT md5(jsonb_build_array'))return{rows:[{revision}]};
+   if(sql.includes('AS revision,COUNT'))return{rows:[{revision,total:'3'}]};
+   if(sql.startsWith('SELECT r.*')){
+     assert.match(sql,/ORDER BY r\."availabilityRank".*r\."nextAt".*r\."reviewRank".*r\."id"/);
+     assert.match(sql,/\$6::text='bookable' OR \$7::date IS NOT NULL/);
+     assert.match(sql,/own\."patientId"=\$9/);
+     assert.match(sql,/f\."ratingVersion"=2/);
+     assert.equal(args[5],'bookable');
+     const after=ranked.findIndex(row=>row.id===args[12]);
+     return{rows:ranked.slice(after+1,after+3)};
+   }
+   if(sql.startsWith('SELECT d."userId" AS id,d."authId",d.specialty,d.bio'))return{rows:[{id:args[0],availabilityType:'virtual'}]};
+   throw Error('Unexpected lookup: '+sql);
+ };
+ const pool={query,connect:async()=>({query,release(){}})} as unknown as Pool;
+ const reads=createAppointmentReads(pool,{},()=>Date.parse('2026-12-01T00:00:00Z'));
+ const input={availabilityFirst:'bookable',limit:1,consultationType:'virtual'};
+ const first=await reads.discovery(actor,input);
+ assert.equal(first.doctors[0]?.earliestSlot?.date,slot.slotDate);
+ const second=await reads.discovery(actor,{...input,cursor:first.meta.nextCursor});
+ assert.equal(second.doctors[0]?.id,'reviewed');
+ assert.equal(second.doctors[0]?.reviewCount,2);
+ const third=await reads.discovery(actor,{...input,cursor:second.meta.nextCursor});
+ assert.equal(third.doctors[0]?.id,'neither');
+ revision='changed-review';
+ await assert.rejects(reads.discovery(actor,{...input,cursor:first.meta.nextCursor}),{code:'APPOINTMENT_READ_SNAPSHOT_CHANGED'});
+});

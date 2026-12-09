@@ -258,38 +258,63 @@ export function createAppointmentReads(pool:Pool, owners:AppointmentReadOwners={
       return readDoctorDashboard(pool,doctor.userId,clock(),async ids=>(await list(actor,{},false,true,ids,true)).appointments,()=>membership(pool,actor,'doctor'));},
     availability:(actor:Actor,id:string,input:unknown={})=>availability(actor,id,input),
     async discovery(actor:Actor,input:unknown={}){
-      requireScope(actor,'appointments.discovery.read',actor.authId);await membership(pool,actor,'patient');
-      const f=z.object({doctorId:z.uuid().optional(),q:z.string().trim().max(160).optional(),specialty:z.string().trim().max(160).optional(),consultationType:z.enum(['virtual','in_person']).optional(),availableDate:dateOnly.optional(),departments:z.string().max(120).optional().transform(v=>v?z.array(z.uuid()).max(3).parse(v.split(',')):[]),availabilityFirst:z.enum(['true','false']).optional(),...readPageInput}).strict().parse(input);
+      requireScope(actor,'appointments.discovery.read',actor.authId);const patient=await membership(pool,actor,'patient');
+      const f=z.object({doctorId:z.uuid().optional(),q:z.string().trim().max(160).optional(),specialty:z.string().trim().max(160).optional(),consultationType:z.enum(['virtual','in_person']).optional(),availableDate:dateOnly.optional(),departments:z.string().max(120).optional().transform(v=>v?z.array(z.uuid()).max(3).parse(v.split(',')):[]),availabilityFirst:z.enum(['true','false','bookable']).optional(),...readPageInput}).strict().parse(input);
       await directoryGeneration(pool);
       const revision=await discoveryRevision();
       const filters={doctorId:f.doctorId??null,q:f.q??null,specialty:f.specialty??null,consultationType:f.consultationType??null,availableDate:f.availableDate??null,departments:f.departments,availabilityFirst:f.availabilityFirst??'false'};
       const page=prepareReadPage(actor,'doctor-discovery',filters,f,clock);
+      const bookableFirst=f.availabilityFirst==='bookable';
+      const eligibleReviews=(doctorId: '$1' | 'd."userId"')=>`FROM feedback f JOIN appointments a ON a.id=f."appointmentId"
+        WHERE COALESCE(f."doctorId",a."doctorId")=${doctorId} AND a.status='completed' AND f."ratingVersion"=2 AND f."starRating" BETWEEN 1 AND 5`;
       const pattern=f.q?'%'+f.q.replace(/[\\%_]/g,'\\$&')+'%':null;
       // Hash the matching doctors and slot values, independent of generation IDs and unrelated writes.
       const directoryQuery={sql:`SELECT d."userId" AS id,d."authId",d.specialty,d.department_external_id AS "departmentExternalId",
         d."availabilityType",de.name AS "directoryName",next_slot.id AS "nextSlotId",next_slot.version AS "nextSlotVersion",
+        ${bookableFirst?`to_jsonb(next_slot) AS "bookableSlot", reviews.count AS "reviewCount", reviews.average AS "reviewAverage",
+        CASE WHEN reviews.count='0' THEN '1' ELSE '0' END AS "reviewRank",`:''}
         CASE WHEN next_slot.at IS NULL THEN '1' ELSE '0' END AS "availabilityRank",next_slot.at::text AS "nextAt",COALESCE(array_position($3::text[],d.department_external_id),4)::text AS "departmentRank"
         FROM vital_doctors d JOIN vital_users u ON u.id=d."userId" AND u."authId"=d."authId"
         JOIN doctor_directory_state ds ON ds.id=1
         LEFT JOIN doctor_directory_entries de ON de."doctorId"=d."userId" AND de.generation=ds.generation AND de."authId"=d."authId"
-        LEFT JOIN LATERAL (SELECT s.id,s.version,(s."slotDate"+s."startTime") AS at FROM schedules s WHERE s."doctorId"=d."userId" AND s."isPublished"
+        ${bookableFirst?`LEFT JOIN LATERAL (SELECT COUNT(*)::text AS count,AVG(f."starRating")::text AS average
+          ${eligibleReviews('d."userId"')}) reviews ON TRUE`:''}
+        LEFT JOIN LATERAL (SELECT s.id,s.version,(s."slotDate"+s."startTime") AS at,
+          s."slotDate"::text AS "slotDate",s."startTime"::text AS "startTime",s."endTime"::text AS "endTime",
+          s."consultationType",s."isPublished",'[]'::jsonb AS appointments
+          FROM schedules s WHERE s."doctorId"=d."userId" AND s."isPublished"
          AND ($2::text IS NULL OR s."consultationType"::text IN ($2,'both')) AND ($7::date IS NULL OR s."slotDate"=$7)
          AND (s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila'>$5
-         AND ($6::boolean=false OR ((s."slotDate"+s."startTime") AT TIME ZONE 'Asia/Manila'>$5 AND ($7::date IS NOT NULL OR s."slotDate"<=($5::timestamptz AT TIME ZONE 'Asia/Manila')::date+30)))
+         AND ($6::text='false' OR ((s."slotDate"+s."startTime") AT TIME ZONE 'Asia/Manila'>$5 AND ($6::text='bookable' OR $7::date IS NOT NULL OR s."slotDate"<=($5::timestamptz AT TIME ZONE 'Asia/Manila')::date+30)))
+         ${bookableFirst?`AND (d."availabilityType"::text='both' OR s."consultationType"::text IN (d."availabilityType"::text,'both'))
+         AND NOT EXISTS(SELECT 1 FROM appointments own WHERE own."doctorId"=d."userId" AND own."patientId"=$9
+           AND own.status='pending' AND own."scheduledAt"=((s."slotDate"+s."startTime") AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'UTC')
+         AND NOT EXISTS(SELECT 1 FROM appointments occupied LEFT JOIN schedules booked ON booked.id=occupied."scheduleSlotId"
+           WHERE occupied."doctorId"=d."userId" AND occupied.status IN ('approved','confirmed')
+           AND occupied."scheduledAt"<((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'UTC'
+           AND COALESCE(((booked."slotDate"+booked."endTime"+CASE WHEN booked."endTime"<=booked."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END)
+             AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'UTC',occupied."proposedEndAt",occupied."scheduledAt")
+             >((s."slotDate"+s."startTime") AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'UTC')
+         AND NOT EXISTS(SELECT 1 FROM slot_reservations hold WHERE hold."doctorId"=d."userId" AND hold.status='reserved'
+           AND hold."leaseUntil">$5::timestamptz AT TIME ZONE 'UTC'
+           AND hold."endsAt">((s."slotDate"+s."startTime") AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'UTC'
+           AND hold."startsAt"<((s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END)
+             AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'UTC')`:''}
          AND NOT EXISTS(SELECT 1 FROM appointments a WHERE a."scheduleSlotId"=s.id AND a.status IN ('approved','confirmed')) ORDER BY s."slotDate",s."startTime",s.id LIMIT 1) next_slot ON TRUE
         WHERE d."isDoctorOnboardingComplete"=true AND u.role='doctor' AND ($1::text IS NULL OR d.specialty ILIKE '%'||$1||'%')
         AND ($2::text IS NULL OR d."availabilityType"::text IN ($2,'both')) AND (cardinality($3::text[])=0 OR d.department_external_id=ANY($3::text[]))
         AND ($8::text IS NULL OR d."userId"=$8) AND ($7::date IS NULL OR next_slot.at IS NOT NULL)
         AND ($4::text IS NULL OR de.name ILIKE $4 OR d.specialty ILIKE $4 OR EXISTS(SELECT 1 FROM hospital_affiliations h WHERE h."doctorId"=d."userId" AND h."hospitalName" ILIKE $4))`,
-        values:[f.specialty??null,f.consultationType??null,f.departments,pattern,new Date(page.at),f.availabilityFirst==='true',f.availableDate??null,f.doctorId??null],
-        order:f.availabilityFirst==='true'?[{key:'availabilityRank',direction:'ASC',cast:'text'},{key:'nextAt',direction:'ASC',cast:'timestamp'},{key:'departmentRank',direction:'ASC',cast:'text'},{key:'id',direction:'ASC',cast:'text'}]:[{key:'specialty',direction:'ASC',cast:'text'},{key:'id',direction:'ASC',cast:'text'}]} satisfies Parameters<typeof readCollectionPage>[2];
-      const doctors=await readCollectionPage<{id:string;departmentExternalId:string|null}>(pool,page,directoryQuery);
+        values:[f.specialty??null,f.consultationType??null,f.departments,pattern,new Date(page.at),filters.availabilityFirst,f.availableDate??null,f.doctorId??null,...(bookableFirst?[patient.userId]:[])],
+        order:bookableFirst?[{key:'availabilityRank',direction:'ASC',cast:'text'},{key:'nextAt',direction:'ASC',cast:'timestamp'},{key:'reviewRank',direction:'ASC',cast:'text'},{key:'id',direction:'ASC',cast:'text'}]:
+          f.availabilityFirst==='true'?[{key:'availabilityRank',direction:'ASC',cast:'text'},{key:'nextAt',direction:'ASC',cast:'timestamp'},{key:'departmentRank',direction:'ASC',cast:'text'},{key:'id',direction:'ASC',cast:'text'}]:[{key:'specialty',direction:'ASC',cast:'text'},{key:'id',direction:'ASC',cast:'text'}]} satisfies Parameters<typeof readCollectionPage>[2];
+      const doctors=await readCollectionPage<{id:string;departmentExternalId:string|null;bookableSlot?:SlotRow|null;reviewCount?:string;reviewAverage?:string|null}>(pool,page,directoryQuery);
       const results=[];
       for(const d of doctors.items){
         const doctor=await doctorDetails(d.id);
-        const summary=(await pool.query<{count:string;average:string|null}>(`SELECT COUNT(*)::text AS count,AVG(f."starRating")::text AS average FROM feedback f
-          JOIN appointments a ON a.id=f."appointmentId" WHERE COALESCE(f."doctorId",a."doctorId")=$1 AND a.status='completed' AND f."ratingVersion"=2 AND f."starRating" BETWEEN 1 AND 5`,[d.id])).rows[0]!;
-        const earliest=(await pool.query<SlotRow>(`SELECT s.id,s.version,s."slotDate"::text,s."startTime"::text,s."endTime"::text,s."consultationType",s."isPublished",'[]'::jsonb AS appointments
+        const summary=bookableFirst?{count:d.reviewCount,average:d.reviewAverage??null}:(await pool.query<{count:string;average:string|null}>(
+          `SELECT COUNT(*)::text AS count,AVG(f."starRating")::text AS average ${eligibleReviews('$1')}`,[d.id])).rows[0]!;
+        const earliest=bookableFirst?d.bookableSlot:(await pool.query<SlotRow>(`SELECT s.id,s.version,s."slotDate"::text,s."startTime"::text,s."endTime"::text,s."consultationType",s."isPublished",'[]'::jsonb AS appointments
           FROM schedules s WHERE s."doctorId"=$1 AND s."isPublished" AND ($2::date IS NULL OR s."slotDate"=$2::date)
           AND ($3::text IS NULL OR s."consultationType"::text IN ($3,'both')) AND ($5::boolean=false OR ((s."slotDate"+s."startTime") AT TIME ZONE 'Asia/Manila'>$4::timestamptz AND ($2::date IS NOT NULL OR s."slotDate"<=($4::timestamptz AT TIME ZONE 'Asia/Manila')::date+30)))
           AND (s."slotDate"+s."endTime"+CASE WHEN s."endTime"<=s."startTime" THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END) AT TIME ZONE 'Asia/Manila'>$4::timestamptz
